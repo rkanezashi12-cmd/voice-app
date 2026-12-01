@@ -64,3 +64,12 @@ def build_mail(
     # 先頭に BOM を付ける（Windows のメモ帳・Excel で文字化けしないように。CRM の添付と同じ）
     attachment = Attachment(transcript_filename(ctx), ("﻿" + full_text).encode("utf-8"))
     return Mail(subject=subject, body="\n".join(lines) + "\n", attachments=[attachment])
+
+
+def check_mail() -> Mail:
+    """設定の確認用（ops の mail-test）。Cloud Run から送れるかを確かめる。"""
+    body = (
+        "メール通知の設定のテストです（Cloud Run から送っています）。\n"
+        "このメールが届けば、商談の文字起こし・要約が終わったときのメールも届きます。\n"
+    )
+    return Mail(subject="【テスト】商談音声日報のメール通知（Cloud Run）", body=body)

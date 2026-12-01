@@ -128,8 +128,21 @@ SEND_TEST=""
 yes_no "確かめたあとでテストのメールを1通送るなら yes、ログインの確認だけなら no: " && SEND_TEST=1
 TEST_FLAG=()
 [ -z "$SEND_TEST" ] || TEST_FLAG=(--send-test)
+PORT=465
+CHECK=0
 SMTP_PASSWORD="$PASSWORD" SMTP_FROM="$FROM" SMTP_TO="$TO" python3 scripts/mail_check.py login "${TEST_FLAG[@]}" ||
-  fail "何も保存していません"
+  CHECK=$?
+case "$CHECK" in
+  0) ;;
+  4) PORT=587 ;;
+  3)
+    # Cloud Shell から Gmail の SMTP に出ていけないことがある。Cloud Run からは ops の mail-test で確かめる
+    echo "この Cloud Shell から Gmail につながりませんでした。パスワードが正しいかは、ここでは確かめられません。"
+    echo "保存したあと、Claude が ops の mail-test で Cloud Run からテストのメールを送って確かめます。"
+    yes_no "確かめずに保存するなら yes、やめるなら no: " || fail "何も保存していません"
+    ;;
+  *) fail "何も保存していません（アプリパスワードは、空白があってもなくても、1回だけ貼ってください）" ;;
+esac
 
 step "3. 保存して、クライアント設定に mail を足す（数分かかります）"
 yes_no "保存して設定を更新するなら yes、やめるなら no: " || fail "中止しました。何も保存していません。"
@@ -144,12 +157,12 @@ if [ -z "${REUSED:-}" ]; then
   echo "保存しました: ${SECRET_NAME}"
 fi
 unset PASSWORD
-NEW_CLIENTS="$(SVC_JSON="$SVC_JSON" python3 - "$APP_CLIENT" "$REF_PREFIX" "$SECRET_NAME" "$FROM" "$TO" <<'PY'
+NEW_CLIENTS="$(SVC_JSON="$SVC_JSON" python3 - "$APP_CLIENT" "$REF_PREFIX" "$SECRET_NAME" "$FROM" "$TO" "$PORT" <<'PY'
 import json
 import os
 import sys
 
-app_client, prefix, secret, sender, to = sys.argv[1:6]
+app_client, prefix, secret, sender, to, port = sys.argv[1:7]
 svc = json.loads(os.environ["SVC_JSON"])
 env = {e.get("name"): e.get("value") for e in svc["spec"]["template"]["spec"]["containers"][0].get("env", [])}
 clients = json.loads(env.get("CLIENTS_CONFIG_JSON") or "{}")
@@ -159,6 +172,7 @@ client["mail"] = {
     "to": to.split(","),
     "from_address": sender,
     "password": f"sm:{prefix}/{secret}/versions/latest",
+    "smtp_port": int(port),
 }
 client.setdefault("features", {})["mail_notification"] = True
 # ほかのクライアント（マルサン木型など）は1文字も変えない
@@ -172,4 +186,5 @@ gcloud run services update "$SERVICE" --region="$REGION" --quiet \
 step "完了"
 echo "クライアント ${APP_CLIENT} で、文字起こし・要約が終わるたびにメールを送ります（宛先 ${#TO_LIST[@]} 件）。"
 echo "dry_run（CRM に書き込まない）の間は、メールも送らずにログだけ出します。"
+echo "Cloud Run から送れるかは、Claude が ops の mail-test で確かめます（宛先にテストのメールが1通届きます）。"
 echo "止めるとき: APP_CLIENT=${APP_CLIENT} bash scripts/client_mode.sh --mail-off"

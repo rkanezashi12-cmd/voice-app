@@ -10,6 +10,7 @@ Run workflow）からも起動できる。
 | `reprocess` | 対面録音の処理をもう一度積む（`scripts/reprocess.sh`）。`force` で「完了」の記録もやり直す（日報は書き直される） | client・record_id・force |
 | `client-mode` | クライアントの設定を見る・変える（`scripts/client_mode.sh`） | client・option |
 | `video` | GCS の `videos/<クライアント>/` に置いた動画を解析する（`scripts/video_analyze.sh`。docs/video-analysis.md）。`count` 本（0 は全部）。`force` で解析済みの動画もやり直す | client・count・force |
+| `mail-test` | メール通知のテストを Cloud Run から1通送り、結果（送れた・理由）を出す（`scripts/mail_test.sh`。docs/mail-notification.md） | client |
 | `usage` | Gemini の使用量と費用の目安・処理した件数（`scripts/usage_report.sh`） | hours |
 | `logs` | 処理の記録を時系列で出す（`scripts/process_logs.sh`。ID・件数・状態・エラーの種類だけ） | hours |
 

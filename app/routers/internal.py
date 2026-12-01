@@ -5,6 +5,7 @@
 - POST /internal/needs-analyze … ニーズ分析（app/needs/analysis.py）
 - POST /internal/video-batch   … 置いてある動画ごとに解析を積む（app/videos/analysis.py）
 - POST /internal/video-analyze … 動画1本の解析
+- POST /internal/mail-test     … メール通知のテストを1通送る（ops の mail-test。docs/mail-notification.md）
 
 503 を返すと Cloud Tasks が再試行する。再試行しても直らない失敗は 200 を返して CRM に「失敗」を記録済み。
 """
@@ -22,6 +23,7 @@ from app.deps import RuntimeDep, TasksOidcDep
 from app.errors import AppError
 from app.logs import log_event
 from app.needs.analysis import NeedsAnalysisTask, run_needs_analysis
+from app.pipeline import notify
 from app.pipeline.process import ProcessRequest, run_process
 from app.pipeline.recall_flow import handle_recall_event
 from app.videos.analysis import VideoBatchTask, VideoTask, enqueue_videos, run_video_analysis
@@ -132,3 +134,32 @@ async def video_analyze(body: VideoTask, request: Request, rt: RuntimeDep) -> JS
         )
         return JSONResponse({"status": "retry"}, status_code=503)
     return JSONResponse({"status": result})
+
+
+class MailTestTask(BaseModel):
+    client_id: str
+
+
+@router.post("/mail-test")
+async def mail_test(body: MailTestTask, rt: RuntimeDep) -> JSONResponse:
+    """Cloud Run からメール通知のテストを1通送る。結果はログ（mail.test_*）に出す。再試行はしない（何通も届かないように）。"""
+    try:
+        cs = rt.client_services(body.client_id)
+        mailer = await cs.mailer()
+        mail_cfg = cs.config.mail
+        if mailer is None or mail_cfg is None:
+            log_event(logger, "mail.test_not_configured", logging.WARNING, client_id=body.client_id)
+            return JSONResponse({"status": "not_configured"})
+        sent = await mailer.send(notify.check_mail(), mail_cfg.to, client_id=body.client_id)
+    except AppError as exc:
+        log_event(
+            logger,
+            "mail.test_failed",
+            logging.ERROR,
+            client_id=body.client_id,
+            error_code=exc.code,
+            error=exc.message,
+        )
+        return JSONResponse({"status": "failed", "message": exc.message})
+    log_event(logger, "mail.test_sent" if sent else "mail.test_dry_run", client_id=body.client_id)
+    return JSONResponse({"status": "sent" if sent else "dry_run"})
