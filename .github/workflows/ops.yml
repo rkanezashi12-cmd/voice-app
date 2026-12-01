@@ -8,12 +8,12 @@ on:
   workflow_dispatch:
     inputs:
       command:
-        description: "作業（deploy：デプロイ／reprocess：対面録音の再処理／client-mode：クライアントの設定／video：動画の解析／usage：費用の確認／logs：処理の記録）"
+        description: "作業（deploy：デプロイ／reprocess：対面録音の再処理／client-mode：クライアントの設定／video：動画の解析／mail-test：メール通知のテストを1通送る／usage：費用の確認／logs：処理の記録）"
         type: choice
         default: usage
-        options: [deploy, reprocess, client-mode, video, usage, logs]
+        options: [deploy, reprocess, client-mode, video, mail-test, usage, logs]
       client:
-        description: "クライアント（reprocess・client-mode・video）"
+        description: "クライアント（reprocess・client-mode・video・mail-test）"
         type: choice
         default: monodemo
         options: [monodemo, default]
@@ -138,6 +138,10 @@ jobs:
           FORCE=""
           [ "$INPUT_FORCE" = true ] && FORCE=1
           CLIENT_ID="$INPUT_CLIENT" FORCE="$FORCE" bash scripts/video_analyze.sh "$INPUT_COUNT"
+
+      - name: メール通知のテスト
+        if: inputs.command == 'mail-test'
+        run: CLIENT_ID="$INPUT_CLIENT" bash scripts/mail_test.sh
 
       - name: 費用の確認
         if: inputs.command == 'usage'

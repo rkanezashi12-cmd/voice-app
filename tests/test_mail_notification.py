@@ -10,6 +10,7 @@ from email.policy import default as default_policy
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.clients import ClientConfig, MailConfig
@@ -267,3 +268,28 @@ async def test_mail_failure_does_not_fail_the_process(
         outcome = await run_process(runtime, bot_request(), final_attempt=False)
     assert outcome.status == "done", "日報は書けているので、メールが送れなくても完了"
     assert any("mail.failed" in r.getMessage() for r in caplog.records)
+
+
+# ---- Cloud Run からのテストの1通（ops の mail-test → /internal/mail-test） ----
+
+
+def test_internal_mail_test_sends_one_check_mail(client: TestClient, runtime: Runtime) -> None:
+    mailer = RecordingMailer()
+    enable_mail(runtime, mailer)
+    res = client.post("/internal/mail-test", json={"client_id": "default"})
+    assert res.json() == {"status": "sent"}
+    [(mail, to)] = mailer.sent
+    assert to == ("notify@example.com",) and "テスト" in mail.subject and mail.attachments == []
+
+
+def test_internal_mail_test_reports_not_configured(client: TestClient) -> None:
+    assert client.post("/internal/mail-test", json={"client_id": "default"}).json() == {
+        "status": "not_configured"
+    }
+
+
+def test_internal_mail_test_failure_is_not_retried(client: TestClient, runtime: Runtime) -> None:
+    enable_mail(runtime, RecordingMailer(ExternalServiceError("smtp", "down", retryable=True)))
+    res = client.post("/internal/mail-test", json={"client_id": "default"})
+    assert res.status_code == 200, "503 にすると Cloud Tasks が再試行して何通も届く"
+    assert res.json()["status"] == "failed"

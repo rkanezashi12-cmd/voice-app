@@ -129,9 +129,14 @@ if [ "${1:-}" = scripts/recall_check.py ] && [ "${2:-}" = check-key ]; then
   exit
 fi
 if [ "${1:-}" = scripts/mail_check.py ]; then
-  # Gmail へのログインの確認：パスワードが good で始まれば通る
-  [[ "$SMTP_PASSWORD" == good* ]] && echo "ログインできました。"
-  exit
+  # Gmail へのログインの確認：good で始まれば 465 で通る（0）、port587 は 587 で通る（4）、
+  # unreachable はどちらのポートにもつながらない（3）、それ以外はログインできない（1）
+  case "$SMTP_PASSWORD" in
+    good*) echo "ログインできました（ポート 465）。"; exit 0 ;;
+    port587*) echo "ログインできました（ポート 587）。"; exit 4 ;;
+    unreachable*) exit 3 ;;
+    *) exit 1 ;;
+  esac
 fi
 if [ "${1:-}" = scripts/crm_setup.py ]; then
   case "${2:-}" in
@@ -1043,6 +1048,7 @@ def test_setup_mail_adds_mail_config_to_that_client_only(recall_sim: Path) -> No
         "to": ["notify@example.com", "second@example.com"],
         "from_address": "sender@gmail.com",
         "password": "sm:projects/voice-ai-510014/secrets/monodemo-mail-smtp-password/versions/latest",
+        "smtp_port": 465,
     }
     assert mono["features"] == {"mail_notification": True}
     assert mono["dry_run"] is True, "DRY_RUN は変えない"
@@ -1098,3 +1104,44 @@ def test_client_mode_refuses_mail_for_default(recall_sim: Path) -> None:
     )
     assert res.returncode == 1
     assert not [c for c in _gcloud_calls(recall_sim) if c[:3] == ["run", "services", "update"]]
+
+
+def test_setup_mail_uses_587_when_465_is_closed(recall_sim: Path) -> None:
+    answers = ["sender@gmail.com", "notify@example.com", "port587pass", "no", "yes"]
+    res = _run_script(recall_sim, "setup_mail.sh", answers, _two_clients(), proc_env=MONO_ENV)
+    assert res.returncode == 0, res.stderr
+    assert _assert_marusan_untouched(recall_sim)["mail"]["smtp_port"] == 587
+
+
+def test_setup_mail_can_save_without_check_when_cloud_shell_cannot_reach_gmail(recall_sim: Path) -> None:
+    answers = ["sender@gmail.com", "notify@example.com", "unreachable-pass", "no", "yes", "yes"]
+    res = _run_script(recall_sim, "setup_mail.sh", answers, _two_clients(), proc_env=MONO_ENV)
+    assert res.returncode == 0, res.stderr
+    assert "mail-test" in res.stdout
+    assert _saved(recall_sim) == ["monodemo-mail-smtp-password"]
+    assert _assert_marusan_untouched(recall_sim)["mail"]["smtp_port"] == 465
+
+
+def test_setup_mail_unreachable_and_declined_saves_nothing(recall_sim: Path) -> None:
+    answers = ["sender@gmail.com", "notify@example.com", "unreachable-pass", "no", "no"]
+    res = _run_script(recall_sim, "setup_mail.sh", answers, _two_clients(), proc_env=MONO_ENV)
+    assert res.returncode == 1
+    assert _saved(recall_sim) == []
+
+
+def test_mail_test_enqueues_a_task_and_reads_the_result(recall_sim: Path) -> None:
+    env = {"SERVICE_URL": "https://svc.example", "TASKS_QUEUE": "q", "TASKS_INVOKER_SA": "inv@example.com"}
+    res = _run_script(
+        recall_sim, "mail_test.sh", [], _two_clients(), extra_env=env, proc_env={"CLIENT_ID": "monodemo"}
+    )
+    [call] = [c for c in _gcloud_calls(recall_sim) if c[:2] == ["tasks", "create-http-task"]]
+    assert "--url=https://svc.example/internal/mail-test" in call
+    assert '--body-content={"client_id":"monodemo"}' in call
+    # 偽の gcloud のログは空なので、結果が出ないまま待ちきって止まる
+    assert res.returncode == 1 and "結果がログに出ませんでした" in res.stderr
+
+
+def test_mail_test_refuses_default(recall_sim: Path) -> None:
+    res = _run_script(recall_sim, "mail_test.sh", [], _two_clients(), proc_env={"CLIENT_ID": "default"})
+    assert res.returncode == 1
+    assert _gcloud_calls(recall_sim) == []

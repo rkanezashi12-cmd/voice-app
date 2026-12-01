@@ -46,6 +46,14 @@ GCP（Cloud Run）にはメールを送る機能が無いので、**Gmail の SM
 
 3. `monodemo` が dry_run の間は送られない。書き込みに切り替えるのはユーザーの指示があるとき（`client_mode.sh --write`）
 
+## Cloud Run から送れるか確かめる（ops の mail-test）
+
+Claude が ops の `mail-test`（client=monodemo）を起動する。Cloud Run から宛先にテストのメールを1通送り、結果を Actions のログに出す
+（`mail.test_sent`＝送れた／`mail.test_failed` と理由／`mail.test_not_configured`＝setup_mail.sh がまだ）。宛先・本文はログに出さない。
+
+Cloud Shell から Gmail につながらないこともある（2026-12-01：`SMTPServerDisconnected`。Cloud Shell の通信の制限の可能性。未確認）。
+`setup_mail.sh` は 465 でつながらなければ 587 も試し、どちらもだめなら「確かめずに保存するか」を聞く。その場合は保存のあとに mail-test で確かめる。
+
 ## 止める・再開する
 
 Claude が ops で行える（パスワードは変えない）：ops の `client-mode`、client=monodemo、option=`--mail-off` / `--mail-on`。
