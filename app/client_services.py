@@ -20,6 +20,7 @@ from app.field_map import FieldMap
 from app.logs import log_event
 from app.services.crm import CrmService
 from app.services.geocoding import Geocoder
+from app.services.mailer import Mailer
 from app.services.recall import RecallService
 from app.services.zoho_auth import ZohoAuth
 from app.services.zoho_login import ZohoLogin
@@ -42,6 +43,7 @@ class ClientServices:
         recall: RecallService | None = None,
         login: ZohoLogin | None = None,
         geocoder: Geocoder | None = None,
+        mailer: Mailer | None = None,
     ) -> None:
         self.config = config
         self.field_map: FieldMap = config.field_map
@@ -52,6 +54,7 @@ class ClientServices:
         self._recall = recall
         self._login = login
         self._geocoder = geocoder
+        self._mailer = mailer
         self._org_id: str | None = None
         self._contacts_link: str | None = None
         self._contacts_link_retry_at = 0.0
@@ -107,6 +110,24 @@ class ClientServices:
                         dry_run=self.dry_run,
                     )
         return self._recall
+
+    async def mailer(self) -> Mailer | None:
+        """処理が終わったときのメール通知。features.mail_notification と mail の設定が無ければ None。"""
+        cfg = self.config.mail
+        if not self.config.features.mail_notification or cfg is None:
+            return None
+        if self._mailer is None:
+            async with self._lock:
+                if self._mailer is None:
+                    self._mailer = Mailer(
+                        host=cfg.smtp_host,
+                        port=cfg.smtp_port,
+                        username=cfg.username or cfg.from_address,
+                        password=await self._secrets.get(cfg.password),
+                        from_address=cfg.from_address,
+                        dry_run=self.dry_run,
+                    )
+        return self._mailer
 
     # ---- 録音アプリ（/app/） ----
 

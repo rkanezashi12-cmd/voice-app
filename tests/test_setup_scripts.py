@@ -128,6 +128,11 @@ if [ "${1:-}" = scripts/recall_check.py ] && [ "${2:-}" = check-key ]; then
   [[ "$RECALL_API_KEY" == good* ]]
   exit
 fi
+if [ "${1:-}" = scripts/mail_check.py ]; then
+  # Gmail へのログインの確認：パスワードが good で始まれば通る
+  [[ "$SMTP_PASSWORD" == good* ]] && echo "ログインできました。"
+  exit
+fi
 if [ "${1:-}" = scripts/crm_setup.py ]; then
   case "${2:-}" in
     exchange-code) echo "export ZOHO_REFRESH_TOKEN='1000.refresh-$3'" ;;
@@ -1012,3 +1017,84 @@ def test_video_analyze_rejects_bad_count(recall_sim: Path, args: tuple[str, ...]
         recall_sim, "video_analyze.sh", [], _two_clients(), proc_env={"CLIENT_ID": "monodemo"}, args=args
     )
     assert res.returncode != 0 and "本数" in res.stderr
+
+
+# ---- メール通知（setup_mail.sh・client_mode.sh --mail-on。docs/mail-notification.md） ----
+
+MAIL_ANSWERS = [
+    "sender@gmail.com",
+    "notify@example.com, second@example.com",
+    "good abcd efgh ijkl",
+    "no",
+    "yes",
+]
+
+
+def test_setup_mail_adds_mail_config_to_that_client_only(recall_sim: Path) -> None:
+    res = _run_script(recall_sim, "setup_mail.sh", MAIL_ANSWERS, _two_clients(), proc_env=MONO_ENV)
+    assert res.returncode == 0, res.stderr
+    assert _saved(recall_sim) == ["monodemo-mail-smtp-password"]
+    assert (recall_sim / "store" / "monodemo-mail-smtp-password").read_text() == "goodabcdefghijkl", (
+        "Google の画面の空白は外して保存する"
+    )
+    assert "goodabcd" not in res.stdout + res.stderr, "パスワードは画面に出さない"
+    mono = _assert_marusan_untouched(recall_sim)
+    assert mono["mail"] == {
+        "to": ["notify@example.com", "second@example.com"],
+        "from_address": "sender@gmail.com",
+        "password": "sm:projects/voice-ai-510014/secrets/monodemo-mail-smtp-password/versions/latest",
+    }
+    assert mono["features"] == {"mail_notification": True}
+    assert mono["dry_run"] is True, "DRY_RUN は変えない"
+
+
+def test_setup_mail_saves_nothing_when_login_fails(recall_sim: Path) -> None:
+    answers = ["sender@gmail.com", "notify@example.com", "wrong-password", "no", "yes"]
+    res = _run_script(recall_sim, "setup_mail.sh", answers, _two_clients(), proc_env=MONO_ENV)
+    assert res.returncode == 1
+    assert _saved(recall_sim) == []
+    assert not [c for c in _gcloud_calls(recall_sim) if c[:3] == ["run", "services", "update"]]
+
+
+@pytest.mark.parametrize("app_client", ["", "default"])
+def test_setup_mail_refuses_default(recall_sim: Path, app_client: str) -> None:
+    res = _run_script(
+        recall_sim, "setup_mail.sh", MAIL_ANSWERS, _two_clients(), proc_env={"APP_CLIENT": app_client}
+    )
+    assert res.returncode == 1
+    assert _gcloud_calls(recall_sim) == []
+
+
+def test_client_mode_mail_on_needs_setup_mail_first(recall_sim: Path) -> None:
+    res = _run_script(
+        recall_sim, "client_mode.sh", ["yes"], _two_clients(), proc_env=MONO_ENV, args=("--mail-on",)
+    )
+    assert res.returncode == 1 and "setup_mail.sh" in res.stderr
+    assert not [c for c in _gcloud_calls(recall_sim) if c[:3] == ["run", "services", "update"]]
+
+
+def test_client_mode_turns_mail_off_and_on(recall_sim: Path) -> None:
+    mail = {
+        "to": ["n@example.com"],
+        "from_address": "s@gmail.com",
+        "password": "sm:projects/p/secrets/x/versions/1",
+    }
+    clients = _two_clients(mail=mail, features={"mail_notification": True})
+    res = _run_script(recall_sim, "client_mode.sh", ["yes"], clients, proc_env=MONO_ENV, args=("--mail-off",))
+    assert res.returncode == 0, res.stderr
+    mono = _assert_marusan_untouched(recall_sim)
+    assert mono["features"] == {"mail_notification": False} and mono["mail"] == mail
+    assert "メール通知を送る" in res.stdout and "メール通知を送らない" in res.stdout
+
+
+def test_client_mode_refuses_mail_for_default(recall_sim: Path) -> None:
+    res = _run_script(
+        recall_sim,
+        "client_mode.sh",
+        ["yes"],
+        _two_clients(),
+        proc_env={"APP_CLIENT": "default"},
+        args=("--mail-on",),
+    )
+    assert res.returncode == 1
+    assert not [c for c in _gcloud_calls(recall_sim) if c[:3] == ["run", "services", "update"]]

@@ -44,6 +44,8 @@ on:
             --bot-correct,
             --video-on,
             --video-off,
+            --mail-on,
+            --mail-off,
           ]
       count:
         description: "解析する動画の本数（video。0 は置いてある動画を全部）"
