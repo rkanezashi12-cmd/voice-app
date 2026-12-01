@@ -116,6 +116,7 @@ def test_message_headers_and_japanese_attachment_name() -> None:
     [att] = list(parsed.iter_attachments())
     assert att.get_filename() == "文字起こし全文_2026-12-01.txt"
     assert att.get_content().lstrip("﻿") == "全文"
+    assert att.get_content_charset() == "utf-8", "charset が無いと受け取った側で文字化けする"
 
 
 # ---- 送信 ----

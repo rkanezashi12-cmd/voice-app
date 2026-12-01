@@ -73,8 +73,12 @@ class Mailer:
         msg["Message-ID"] = make_msgid(domain=self._from.rsplit("@", 1)[-1])
         msg.set_content(mail.body, charset="utf-8")
         for a in mail.attachments:
-            # 日本語のファイル名は RFC 2231 の形（filename*=utf-8''...）で付く
-            msg.add_attachment(a.content, maintype=a.maintype, subtype=a.subtype, filename=a.filename)
+            # 日本語のファイル名は RFC 2231 の形（filename*=utf-8''...）で付く。テキストは charset を付けないと
+            # 受け取った側で US-ASCII として読まれ、文字化けする
+            params = {"charset": "utf-8"} if a.maintype == "text" else None
+            msg.add_attachment(
+                a.content, maintype=a.maintype, subtype=a.subtype, filename=a.filename, params=params
+            )
         return msg
 
     async def send(self, mail: Mail, to: tuple[str, ...], **log_fields: object) -> bool:
