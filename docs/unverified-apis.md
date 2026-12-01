@@ -211,6 +211,16 @@ Artifact Registry の古い版の自動削除（`scripts/setup_artifact_cleanup.
 | WD6 | 移動 `PATCH /workdrive/api/v1/files/{ID}`（本文 `data.attributes.parent_id`、スコープ `WorkDrive.files.UPDATE`） | **確認済み**：HTTP 200、応答は作成と同じ JSON:API の形で `data.attributes.parent_id` が移動先。ID・`permalink` は変わらない（商談の URL はそのまま使える） | `crm/move_workdrive_folder_button.dg` |
 | WD7 | 一覧のカーソル（`page[next]`） | `filter[type]=folder&page[next]=0` で通った（1ページ目）。2ページ目以降（1,000 件超）と `links.cursor.has_next` の型は未確認（どちらでも動くように書いた） | `crm/*workdrive_folder*.dg` |
 
+## メール通知（app/services/mailer.py・docs/mail-notification.md。2026-12-01）
+
+記憶をもとに実装した。最初の送信（setup_mail.sh のテストのメール、Cloud Run からの1通目）で確かめる。
+
+| # | 項目 | 実装での想定 |
+|---|---|---|
+| MAIL1 | Cloud Run から smtp.gmail.com:465 に出ていけるか | 止められているのは 25 番だけ（465 は送れる）。送れなければ `mail.failed`（OSError）がログに出る |
+| MAIL2 | Gmail のアプリパスワードで SMTP にログインできるか | 2 段階認証を有効にしたアカウントで、`smtplib.SMTP_SSL(...).login(アドレス, アプリパスワード)` |
+| MAIL3 | Gmail の1日の送信の上限 | 商談の件数（1日数十件まで）なら上限に当たらない |
+
 ## 優先度：中（動くが挙動が変わる）
 
 | # | 項目 | 実装での想定 | 該当箇所 |

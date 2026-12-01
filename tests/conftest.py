@@ -522,6 +522,18 @@ class FakeClientServices:
         # CRM のユーザーを確かめ直した結果（例外を入れると Zoho に届かない）
         self.user_active: bool | AppError = True
         self.user_checks: list[str] = []
+        # メール通知（tests/test_mail_notification.py が偽の Mailer を入れる）
+        self.mail: Any = None
+
+    async def mailer(self) -> Any:
+        # 本物（app/client_services.py）と同じく、機能と設定がそろったときだけ使う
+        if not self.config.features.mail_notification or self.config.mail is None:
+            return None
+        return self.mail
+
+    @property
+    def test_records(self) -> bool:
+        return True if self.config.crm_test_records is None else self.config.crm_test_records
 
     async def session_secret(self) -> bytes:
         return SESSION_SECRET.encode()

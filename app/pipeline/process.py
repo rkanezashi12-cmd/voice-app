@@ -13,6 +13,7 @@ d. 音声を削除（Recall.ai / GCS）  e. 失敗時は状態を「失敗」に
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -23,7 +24,8 @@ from app.client_services import ClientServices
 from app.errors import AppError, ExternalServiceError, PermanentError, TranscriptNotReady
 from app.logs import log_event
 from app.pipeline import formatting as fmt
-from app.pipeline.models import MeetingContext
+from app.pipeline import notify
+from app.pipeline.models import MeetingContext, SummaryResult
 from app.pipeline.records import (
     find_by_recall_id,
     is_finished,
@@ -211,7 +213,56 @@ class ProcessRun:
         )
         if attach and self.record_id:
             await self._attach_transcript(full_text, ctx)
+        await self._notify_mail(ctx, summary, full_text, status)
         return ProcessOutcome("done", self.record_id)
+
+    async def _notify_mail(
+        self, ctx: MeetingContext, summary: SummaryResult, full_text: str, status_value: str
+    ) -> None:
+        """終わったことをメールで知らせる（features.mail_notification のクライアントだけ。docs/mail-notification.md）。
+
+        日報は CRM に書けているので、送れなくても処理全体は失敗にしない（再試行すると日報を書き直すため）。
+        """
+        try:
+            mailer = await self.cs.mailer()
+            if mailer is None:
+                return
+            mail_cfg = self.cs.config.mail
+            assert mail_cfg is not None
+            record_url = await self._record_url() if self.record_id else None
+            mail = notify.build_mail(
+                ctx,
+                summary,
+                full_text,
+                status_value=status_value,
+                record_url=record_url,
+                test_records=self.cs.test_records,
+            )
+            await mailer.send(mail, mail_cfg.to, client_id=self.cs.client_id, record_id=self.record_id)
+        except (AppError, ValueError) as exc:
+            self._log(
+                "mail.failed",
+                logging.WARNING,
+                error_code=getattr(exc, "code", type(exc).__name__),
+                error=getattr(exc, "message", type(exc).__name__),
+            )
+
+    async def _record_url(self) -> str | None:
+        """商談記録を CRM の画面で開く URL（組織のドメインとモジュールの内部名から。作れなければ None）。"""
+        try:
+            crm = await self.cs.crm()
+            org = await crm.get_org()
+            domain = str(org.get("domain_name") or "")
+            module = self.fm.meeting_record.module
+            name = next(
+                (m.get("module_name") for m in await crm.list_modules() if m.get("api_name") == module), None
+            )
+        except AppError:
+            return None
+        if not domain or not name:
+            return None
+        web = re.sub(r"^https://www\.zohoapis\.", "https://crm.zoho.", self.cs.config.need_zoho().api_base)
+        return f"{web}/crm/{domain}/tab/{name}/{self.record_id}"
 
     async def _attach_transcript(self, text: str, ctx: MeetingContext) -> None:
         """全文を .txt で商談記録に添付する（日報を書いたあと）。

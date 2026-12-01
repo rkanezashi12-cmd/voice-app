@@ -57,7 +57,7 @@ Gemini で補正・要約して Zoho CRM に蓄積する。中小製造業の営
   - **Cloud Shell をユーザーにお願いしない**（2026-11-10 ユーザーの指示。ほかの案件と同じ）。デプロイ・クライアントの設定・再処理・
     費用やログの確認は、Claude が ops で行う。マルサン木型の控え（`marusan_snapshot.sh`）も ops が前後で取る。
     例外は鍵の値を入れる作業だけ（Zoho の Self Client の Secret・認可コード、Recall.ai の API キーなど。`setup_zoho_connection.sh`・
-    `crm_setup.py`・`setup_recall.sh`・`setup_app_login.sh`）：リポジトリが公開で Actions の入力も見えるので、値は Cloud Shell で入れてもらう
+    `crm_setup.py`・`setup_recall.sh`・`setup_app_login.sh`・`setup_mail.sh`（Gmail のアプリパスワード））：リポジトリが公開で Actions の入力も見えるので、値は Cloud Shell で入れてもらう
   - **PR は Claude が作り、CI（test）が通ったら Claude がマージする**（2026-11-10 ユーザーの指示）。アプリのコードが変わったら、
     続けて ops の deploy まで行い、結果を伝える。ただしマルサン木型（default）の設定を変える ops（`client-mode` の default など）は、
     ユーザーの指示があるときだけ
@@ -144,6 +144,11 @@ ZohoCRM.modules.attachments.ALL
 ニーズ分析（monodemo だけ。クライアントの `features.needs_analysis`）：CRM のボタン → `POST /api/needs/analyze` → Cloud Tasks →
 `POST /internal/needs-analyze`。商談記録・問合せからニーズを抜き出して「ニーズ」に作り、自社技術と照らした結果を「ニーズ分析」に書く
 （`app/needs/`。docs/needs-analysis.md）。共通処理には合流しない
+
+メール通知（monodemo だけ。クライアントの `features.mail_notification` と `mail`。2026-12-01 追加）：共通処理が日報を書いたあと、
+決めた宛先に Gmail の SMTP（アプリパスワード）で送る。本文に要約、全文は .txt で添付。dry_run の間は送らない。送れなくても処理は完了のまま
+（`app/pipeline/notify.py`・`app/services/mailer.py`。docs/mail-notification.md）。設定は `APP_CLIENT=monodemo bash scripts/setup_mail.sh`（Cloud Shell）、
+止める・再開は ops の client-mode `--mail-off` / `--mail-on`。宛先のアドレスは公開リポジトリに書かない
 
 動画の解析（クライアントの `features.video_analysis`。2026-11-03 追加）：録音アプリの「動画の解析」（`/app/videos.html`）で動画を選ぶ →
 ブラウザから GCS の `videos/<クライアント>/` に直接上げる → `POST /api/app/videos/analyze` → `POST /internal/video-analyze`

@@ -117,6 +117,46 @@ class AppConfig(_Model):
         return _check_ref(value)
 
 
+_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+
+
+class MailConfig(_Model):
+    """処理が終わったときのメール通知（features.mail_notification が true のときに使う。docs/mail-notification.md）。
+
+    GCP にはメール送信の機能が無いので、SMTP で送る（既定は Gmail のアプリパスワード。2026-12-01 ユーザーの判断）。
+    """
+
+    to: tuple[str, ...] = Field(min_length=1, max_length=10)
+    from_address: str
+    # SMTP のログイン名（Gmail ならメールアドレス）。省略すると from_address
+    username: str | None = None
+    # SMTP のパスワード（Gmail のアプリパスワード）。秘密情報なので参照で指定する
+    password: str
+    smtp_host: str = "smtp.gmail.com"
+    # 465 は最初から TLS（SMTPS）。587 は STARTTLS。Cloud Run は 25 番を送れないので使わない
+    smtp_port: Literal[465, 587] = 465
+
+    @field_validator("to")
+    @classmethod
+    def check_to(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        for address in value:
+            if not _EMAIL_RE.match(address):
+                raise ValueError("mail.to にメールアドレスではない値があります")
+        return value
+
+    @field_validator("from_address", "username")
+    @classmethod
+    def check_address(cls, value: str | None) -> str | None:
+        if value is not None and not _EMAIL_RE.match(value):
+            raise ValueError("mail.from_address / mail.username はメールアドレスにしてください")
+        return value
+
+    @field_validator("password")
+    @classmethod
+    def check_secret_refs(cls, value: str) -> str | None:
+        return _check_ref(value)
+
+
 class FeatureFlags(_Model):
     """クライアントごとに使う機能（既定はどれも使わない）。"""
 
@@ -131,6 +171,9 @@ class FeatureFlags(_Model):
     # 動画の解析（docs/video-analysis.md）。GCS の videos/<クライアント>/ に置いた動画を Gemini で読み、
     # 1本ごとに商談記録を作る（画面・操作・説明を細かく書き出したものを全文と添付ファイルに入れる）
     video_analysis: bool = False
+    # 文字起こし・要約が終わったら、mail の宛先にメールで知らせる（本文に要約、全文を .txt で添付）。
+    # mail の設定が無ければ送らない。DRY_RUN（dry_run）のときは送らずにログだけ出す（2026-12-01。monodemo のため）
+    mail_notification: bool = False
 
 
 class ClientConfig(_Model):
@@ -148,6 +191,7 @@ class ClientConfig(_Model):
     zoho: ZohoConfig | None = None
     recall: RecallConfig | None = None
     app: AppConfig | None = None
+    mail: MailConfig | None = None
     features: FeatureFlags = FeatureFlags()
     field_map_overrides: dict[str, Any] = Field(default_factory=dict, alias="field_map")
 
