@@ -38,7 +38,7 @@ def _try(port: int, user: str, password: str, to: list[str], send_test: bool) ->
         print(f"ログインできました（ポート {port}）。")
         if send_test:
             msg = EmailMessage()
-            msg["Subject"] = "【テスト】商談音声日報のメール通知"
+            msg["Subject"] = "【テスト】商談の文字起こし・要約のメール通知"
             msg["From"] = user
             msg["To"] = ", ".join(to)
             msg.set_content(
