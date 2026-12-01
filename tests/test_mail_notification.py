@@ -77,7 +77,7 @@ def test_build_mail_puts_summary_in_body_and_full_text_in_attachment() -> None:
         record_url="https://crm.example/x",
         test_records=True,
     )
-    assert mail.subject == "【TEST】【商談日報】2026-12-01 カスタマー株式会社"
+    assert mail.subject == "【TEST】【商談記録】2026-12-01 カスタマー株式会社"
     for text in (
         "■ 要約",
         "新製品の見積もり",
@@ -100,7 +100,7 @@ def test_subject_without_test_prefix_and_account() -> None:
     mail = notify.build_mail(
         ctx, SummaryResult(), "x", status_value="取引先未設定", record_url=None, test_records=False
     )
-    assert mail.subject == "【商談日報】2026-12-01 取引先未設定"
+    assert mail.subject == "【商談記録】2026-12-01 取引先未設定"
     assert "CRM の商談記録" not in mail.body
 
 
@@ -241,7 +241,7 @@ async def test_pipeline_sends_mail_after_saving_the_report(
     assert outcome.status == "done"
     [(mail, to)] = mailer.sent
     assert to == ("notify@example.com",)
-    assert "【商談日報】" in mail.subject
+    assert "【商談記録】" in mail.subject and "日報" not in mail.subject
     assert "https://crm.zoho.com/crm/demo2/tab/CustomModule13/5001" in mail.body
     [att] = mail.attachments
     assert att.filename.endswith(".txt") and len(att.content) > 10

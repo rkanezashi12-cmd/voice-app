@@ -26,7 +26,7 @@ def build_mail(
     test_records: bool,
 ) -> Mail:
     account = ctx.account_name or "取引先未設定"
-    subject = f"【商談日報】{ctx.meeting_date.isoformat()} {account}"
+    subject = f"【商談記録】{ctx.meeting_date.isoformat()} {account}"
     if test_records:
         subject = TEST_PREFIX + subject
 
@@ -59,7 +59,7 @@ def build_mail(
         "",
         f"文字起こしの全文は添付ファイル（{transcript_filename(ctx)}、{len(full_text):,} 文字）をご覧ください。",
         "",
-        "※ このメールは商談音声日報のシステムから自動で送っています。",
+        "※ このメールは商談の文字起こし・要約のシステムから自動で送っています。",
     ]
     # 先頭に BOM を付ける（Windows のメモ帳・Excel で文字化けしないように。CRM の添付と同じ）
     attachment = Attachment(transcript_filename(ctx), ("﻿" + full_text).encode("utf-8"))
@@ -72,4 +72,4 @@ def check_mail() -> Mail:
         "メール通知の設定のテストです（Cloud Run から送っています）。\n"
         "このメールが届けば、商談の文字起こし・要約が終わったときのメールも届きます。\n"
     )
-    return Mail(subject="【テスト】商談音声日報のメール通知（Cloud Run）", body=body)
+    return Mail(subject="【テスト】商談の文字起こし・要約のメール通知（Cloud Run）", body=body)
