@@ -4,7 +4,9 @@
 - POST /api/app/accounts/search                  … 会社名・住所・担当者名で顧客企業を探す（検索語は本文で受け、URL に残さない）
 - POST /api/app/accounts/nearby                  … 現在地（緯度・経度）から近くの顧客企業の候補（位置は本文で受ける）
 - GET  /api/app/accounts/{account_id}/contacts   … 顧客企業の担当者（連絡先）
-- POST /api/app/visits                           … 商談記録を作り、録音ページの URL を返す
+- POST /api/app/visits                           … 商談記録を作り、録音ページの URL を返す。defer=true なら記録は作らず、
+                                                   訪問の下書き（app/visit_draft.py）を付けた録音ページの URL を返す
+- POST /api/app/visits/commit                    … 録音ページの「録音開始」で、下書きから商談記録を作る（Cookie ではなく下書きの署名で確かめる）
 - GET  /api/app/visits                           … 今日の自分の商談記録
 - GET  /api/app/visits/{record_id}               … 日報（処理の状態と要約・構造化項目）。自分の記録だけ
 """
@@ -21,11 +23,14 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 
 from app import visits
+from app.client_services import ClientServices
 from app.deps import AppUserDep, RuntimeDep
 from app.errors import ConfigError, ExternalServiceError
 from app.logs import log_event
 from app.pipeline.records import lookup_id
-from app.recording_token import RECORD_ID_RE, compute_expiry, issue
+from app.recording_token import RECORD_ID_RE, TokenError, compute_expiry, issue
+from app.runtime import Runtime
+from app.visit_draft import issue_draft, verify_draft
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/app", tags=["app"])
@@ -102,6 +107,8 @@ class VisitRequest(BaseModel):
     ] = []
     # 選んだ担当者のうち CRM の連絡先の ID（先方担当者（連絡先）に紐づける）
     contact_ids: Annotated[list[str], Field(max_length=MAX_CONTACTS)] = []
+    # true なら、ここでは商談記録を作らない。録音ページで「録音開始」を押したときに作る（2026-12-16 ユーザーの指示）
+    defer: bool = False
 
     @field_validator("account_id")
     @classmethod
@@ -121,6 +128,44 @@ class VisitRequest(BaseModel):
 @router.post("/visits")
 async def create_visit(body: VisitRequest, user: AppUserDep, rt: RuntimeDep) -> dict[str, Any]:
     cs = rt.client_services(user.client_id)
+    visit = await _prepare_visit(body, user.user_id, cs)
+    if body.defer:
+        # 記録はまだ作らない。録音ページの「録音開始」で POST /visits/commit を呼ぶ
+        draft = issue_draft(await rt.recording_secret(), client_id=user.client_id, visit=visit)
+        crm = await cs.crm()
+        log_event(
+            logger,
+            "app.visit_drafted",
+            client_id=user.client_id,
+            user_id=user.user_id,
+            new_customer=visit.new_customer,
+            quick=visit.quick,
+            contacts=len(visit.contacts),
+        )
+        return {"draft": True, "recording_url": f"/recorder/#v={draft}&app=1", "test": crm.dry_run}
+    return await _create_visit_record(rt, cs, visit, deferred=False)
+
+
+class CommitRequest(BaseModel):
+    draft: Annotated[str, Field(min_length=1, max_length=4096)]
+
+
+@router.post("/visits/commit")
+async def commit_visit(body: CommitRequest, rt: RuntimeDep) -> dict[str, Any]:
+    """録音ページの「録音開始」で、下書きから商談記録を作る。
+
+    録音ページは Cookie を使わず、録音アプリが渡した下書きの署名で確かめる（下書きはログインした営業にだけ渡している）。
+    """
+    try:
+        draft = verify_draft(await rt.recording_secret(), body.draft)
+    except TokenError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+    cs = rt.client_services(draft.client_id)
+    return await _create_visit_record(rt, cs, draft.visit, deferred=True)
+
+
+async def _prepare_visit(body: VisitRequest, user_id: str, cs: ClientServices) -> visits.NewVisit:
+    """入力を確かめて、作る商談記録の中身を決める（CRM にはまだ書かない）。"""
     fm = cs.field_map
     crm = await cs.crm()
     account_name = body.account_name.strip()
@@ -144,10 +189,8 @@ async def create_visit(body: VisitRequest, user: AppUserDep, rt: RuntimeDep) -> 
     if account_id and body.contact_ids:
         allowed = {c["id"] for c in await visits.account_contacts(crm, fm, account_id)}
         contact_ids = tuple(i for i in dict.fromkeys(body.contact_ids) if i in allowed)
-    link_field = await cs.contacts_link_field() if contact_ids else None
-    now = datetime.now(ZoneInfo(cs.config.timezone))
-    visit = visits.NewVisit(
-        owner_id=user.user_id,
+    return visits.NewVisit(
+        owner_id=user_id,
         account_id=account_id,
         account_name=account_name,
         new_customer=body.new_customer and not body.quick,
@@ -155,6 +198,17 @@ async def create_visit(body: VisitRequest, user: AppUserDep, rt: RuntimeDep) -> 
         contact_ids=contact_ids,
         quick=body.quick,
     )
+
+
+async def _create_visit_record(
+    rt: Runtime, cs: ClientServices, visit: visits.NewVisit, *, deferred: bool
+) -> dict[str, Any]:
+    """商談記録を作り、録音ページのトークンを出す。"""
+    fm = cs.field_map
+    crm = await cs.crm()
+    contact_ids = visit.contact_ids
+    link_field = await cs.contacts_link_field() if contact_ids else None
+    now = datetime.now(ZoneInfo(cs.config.timezone))
     module = fm.meeting_record.module
     linked = len(contact_ids) if link_field else 0
     try:
@@ -170,7 +224,7 @@ async def create_visit(body: VisitRequest, user: AppUserDep, rt: RuntimeDep) -> 
             logger,
             "app.contacts_link_failed",
             logging.WARNING,
-            client_id=user.client_id,
+            client_id=cs.client_id,
             status=exc.status,
             error_code=exc.code,
         )
@@ -182,7 +236,7 @@ async def create_visit(body: VisitRequest, user: AppUserDep, rt: RuntimeDep) -> 
     # DRY_RUN では CRM に記録を作らないので、録音ページはテスト（処理しない）で開く
     token = issue(
         await rt.recording_secret(),
-        client_id=user.client_id,
+        client_id=cs.client_id,
         record_id=record_id,
         expires_at=expires_at,
         test=crm.dry_run,
@@ -190,16 +244,22 @@ async def create_visit(body: VisitRequest, user: AppUserDep, rt: RuntimeDep) -> 
     log_event(
         logger,
         "app.visit_created",
-        client_id=user.client_id,
-        user_id=user.user_id,
+        client_id=cs.client_id,
+        user_id=visit.owner_id,
         record_id=record_id,
-        new_customer=body.new_customer,
-        quick=body.quick,
-        contacts=len(names),
+        new_customer=visit.new_customer,
+        quick=visit.quick,
+        contacts=len(visit.contacts),
         linked_contacts=linked,
         dry_run=crm.dry_run,
+        deferred=deferred,
     )
-    return {"record_id": record_id, "recording_url": f"/recorder/#t={token}&app=1", "test": crm.dry_run}
+    return {
+        "record_id": record_id,
+        "token": token,
+        "recording_url": f"/recorder/#t={token}&app=1",
+        "test": crm.dry_run,
+    }
 
 
 @router.get("/visits")

@@ -11,6 +11,13 @@ import { GapWatchdog, SilenceDetector } from "./lib/watchdog.js";
 const $ = (id) => document.getElementById(id);
 
 const DEFAULTS = { mode: "a", chunkSeconds: 60, levelMonitor: true };
+const AUDIO_CONSTRAINTS = {
+  audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true, channelCount: 1 },
+};
+// 下書きから作った記録のトークン（下書きの n → トークン）。作ったあとに再読み込みしても、記録を二重に作らない
+const DRAFT_TOKENS_KEY = "recorder.draftTokens";
+// 録音アプリの「日報」タブが開く記録（web/app/app.js の LAST_RECORD_KEY と同じ）
+const APP_LAST_RECORD_KEY = "app.lastRecord";
 const HEALTH_INTERVAL_MS = 5000;
 const MUTED_ALERT_MS = 3000;
 
@@ -26,6 +33,11 @@ const REASONS = {
 const state = {
   token: "",
   recordId: "",
+  // 録音アプリの下書き（#v=…）。「録音開始」で商談記録を作るまで使う（2026-12-16）
+  draft: "",
+  fromApp: false,
+  // 下書きから記録を作る前に、押した操作の中で取ったマイク
+  preStream: null,
   test: false,
   expiresAt: null,
   phase: "init", // init | ready | recording | interrupted | finishing | done | error
@@ -273,11 +285,9 @@ async function startRecordingInner(isResume) {
   show("overlay", false);
   softWarning(null);
 
-  let stream;
+  let stream = takePreStream();
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true, channelCount: 1 },
-    });
+    stream = stream || (await navigator.mediaDevices.getUserMedia(AUDIO_CONSTRAINTS));
   } catch (err) {
     log("mic_error", { name: err && err.name });
     if (state.phase === "interrupted") show("overlay", true);
@@ -589,24 +599,143 @@ async function drainAndComplete(allowMissing) {
 
 // ---- 初期化 ----
 
-// "#<トークン>" か "#t=<トークン>"。録音アプリ（/app/）から開いたときは "#t=<トークン>&app=1"
+// "#<トークン>" か "#t=<トークン>"。録音アプリ（/app/）から開いたときは "#t=<トークン>&app=1"、
+// 記録をまだ作っていないときは "#v=<下書き>&app=1"（「録音開始」で記録を作る）
 function readHash() {
   const hash = window.location.hash.replace(/^#/, "");
-  if (!hash.startsWith("t=")) return { token: hash, fromApp: false };
+  if (!hash.startsWith("t=") && !hash.startsWith("v=")) return { token: hash, draft: "", fromApp: false };
   const params = new URLSearchParams(hash);
-  return { token: params.get("t") || "", fromApp: params.get("app") === "1" };
+  return { token: params.get("t") || "", draft: params.get("v") || "", fromApp: params.get("app") === "1" };
+}
+
+// ---- 録音アプリの下書き（録音開始で商談記録を作る） ----
+
+function savedDraftTokens() {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(DRAFT_TOKENS_KEY) || "{}");
+    return saved && typeof saved === "object" ? saved : {};
+  } catch {
+    return {};
+  }
+}
+
+function draftNonce(draft) {
+  const n = tokenPayload(draft).n;
+  return typeof n === "string" ? n : "";
+}
+
+function rememberDraftToken(draft, token) {
+  const nonce = draftNonce(draft);
+  if (!nonce) return;
+  const saved = savedDraftTokens();
+  saved[nonce] = token;
+  // 古いものから消して、20件だけ残す
+  const keys = Object.keys(saved);
+  for (const key of keys.slice(0, Math.max(0, keys.length - 20))) delete saved[key];
+  try {
+    window.localStorage.setItem(DRAFT_TOKENS_KEY, JSON.stringify(saved));
+  } catch {
+    // 保存できなくても録音は続けられる（URL は書き換えている）
+  }
+}
+
+function useToken(token) {
+  window.history.replaceState(null, "", `#t=${token}${state.fromApp ? "&app=1" : ""}`);
+}
+
+function takePreStream() {
+  const stream = state.preStream;
+  state.preStream = null;
+  if (stream && stream.getAudioTracks().some((t) => t.readyState === "live")) return stream;
+  return null;
+}
+
+function stopPreStream() {
+  const stream = takePreStream();
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+}
+
+function initDraft(draft) {
+  state.draft = draft;
+  const p = tokenPayload(draft);
+  const account = p.q ? "訪問先なし" : `${typeof p.an === "string" && p.an ? p.an : "-"}${p.nc ? "（新規）" : ""}`;
+  $("record-info").textContent = `訪問先：${account}　「録音開始」を押すと商談記録を作ります`;
+  if (state.fromApp) setupAppNav(clientFromToken(draft), "");
+  $("btn-start").addEventListener("click", () => startFromDraft());
+  state.phase = "ready";
+  render();
+}
+
+// 「録音開始」：マイクの許可を先に求め（押した操作の中で求めないと断られることがある）、下書きから商談記録を作って録音を始める
+async function startFromDraft() {
+  if (!state.draft || state.starting) return;
+  state.starting = true;
+  $("btn-start").disabled = true;
+  state.alarm.unlock();
+  softWarning(null);
+  try {
+    try {
+      state.preStream = await navigator.mediaDevices.getUserMedia(AUDIO_CONSTRAINTS);
+    } catch (err) {
+      softWarning(
+        err && err.name === "NotAllowedError"
+          ? "マイクの使用が許可されていません。ブラウザの設定でマイクを許可してから、もう一度お試しください。"
+          : "マイクを使えませんでした。他のアプリがマイクを使っていないか確認してください。",
+      );
+      return;
+    }
+    let res;
+    try {
+      res = await fetch("/api/app/visits/commit", {
+        method: "POST",
+        // 録音アプリの書き込みと同じ目印を付ける（Cookie は使わず、下書きの署名で確かめる）
+        headers: { "Content-Type": "application/json", "X-Requested-With": "meeting-notes-app" },
+        body: JSON.stringify({ draft: state.draft }),
+        cache: "no-store",
+      });
+    } catch {
+      stopPreStream();
+      softWarning("通信できませんでした。電波の良い所で、もう一度「録音開始」を押してください。");
+      return;
+    }
+    if (!res.ok) {
+      stopPreStream();
+      showError("商談記録を作れませんでした", await errorText(res));
+      return;
+    }
+    const data = await res.json();
+    rememberDraftToken(state.draft, data.token);
+    try {
+      window.sessionStorage.setItem(APP_LAST_RECORD_KEY, data.record_id);
+    } catch {
+      // 無視
+    }
+    state.draft = "";
+    useToken(data.token);
+    state.starting = false;
+    await initWithToken(data.token);
+    if (state.phase !== "ready") {
+      stopPreStream();
+      return;
+    }
+    await startRecording(false);
+  } finally {
+    state.starting = false;
+    $("btn-start").disabled = false;
+  }
 }
 
 // 録音アプリから開いたときは、アプリと同じ下のタブ（入力・録音・日報）と「日報を見る」を出す
-function setupAppNav() {
+// （記録をまだ作っていない下書きのときは「日報を見る」を出さない）
+function setupAppNav(client, recordId) {
   // 録音アプリの URL には会社（クライアント）を付ける（付けないと default の画面になり、別の会社のログインになる）
-  const app = `/app/?c=${encodeURIComponent(clientFromToken(state.token) || "default")}`;
-  const report = `${app}#report=${encodeURIComponent(state.recordId)}`;
+  const app = `/app/?c=${encodeURIComponent(client || "default")}`;
+  const report = recordId ? `${app}#report=${encodeURIComponent(recordId)}` : `${app}#report`;
   $("app-tab-input").href = `${app}#input`;
   $("app-tab-report").href = report;
   $("btn-report").href = report;
   show("app-nav", true);
-  show("btn-report", true);
+  show("btn-report", Boolean(recordId));
   document.body.classList.add("from-app");
 }
 
@@ -614,7 +743,9 @@ function setupAppNav() {
 function tokenPayload(token) {
   try {
     const body = token.split(".")[0].replace(/-/g, "+").replace(/_/g, "/");
-    const payload = JSON.parse(atob(body + "=".repeat((4 - (body.length % 4)) % 4)));
+    const binary = atob(body + "=".repeat((4 - (body.length % 4)) % 4));
+    // 下書きには日本語（会社名など）が入るので UTF-8 として読む
+    const payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0))));
     return payload && typeof payload === "object" ? payload : {};
   } catch {
     return {};
@@ -778,10 +909,26 @@ async function init() {
     );
     return;
   }
-  const { token, fromApp } = readHash();
+  const { token, draft, fromApp } = readHash();
+  state.fromApp = fromApp;
+  if (!token && draft) {
+    // 下書きから記録を作ったあとに再読み込みしたときは、作った記録で開く（二重に作らない）
+    const saved = savedDraftTokens()[draftNonce(draft)];
+    if (!saved) {
+      initDraft(draft);
+      return;
+    }
+    useToken(saved);
+    await initWithToken(saved);
+    return;
+  }
+  await initWithToken(token);
+}
+
+async function initWithToken(token) {
   state.token = token;
   state.recordId = recordIdFromToken(state.token);
-  if (fromApp && state.recordId) setupAppNav();
+  if (state.fromApp && state.recordId) setupAppNav(clientFromToken(state.token), state.recordId);
   if (!state.token || !state.recordId) {
     showError("URL が正しくありません", "CRM の商談記録にある録音用リンクから開いてください。");
     return;

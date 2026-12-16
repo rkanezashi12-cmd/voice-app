@@ -388,15 +388,18 @@ function renderRecord() {
   $("btn-open-recorder").disabled = !sel;
 }
 
-// 商談記録を作って、録音ページを開く
+// 録音ページを開く。商談記録は、録音ページで「録音開始」を押したときに作る（defer。2026-12-16 ユーザーの指示）。
+// 録音開始を押さずに戻れば、CRM には何も残らない
 async function startRecording(btn, body) {
   btn.disabled = true;
   try {
-    const data = await api("/api/app/visits", { method: "POST", body });
-    try {
-      window.sessionStorage.setItem(LAST_RECORD_KEY, data.record_id);
-    } catch {
-      // 無視
+    const data = await api("/api/app/visits", { method: "POST", body: { ...body, defer: true } });
+    if (data.record_id) {
+      try {
+        window.sessionStorage.setItem(LAST_RECORD_KEY, data.record_id);
+      } catch {
+        // 無視
+      }
     }
     clearDraft();
     window.location.href = data.recording_url;
