@@ -137,7 +137,7 @@ ZohoCRM.modules.attachments.ALL
 |---|---|---|---|
 | A ボット | CRM ワークフロー → `POST /api/bots` | Recall.ai（話者名つき） | Recall `delete_media` |
 | B 対面録音 | CRM ワークフロー → `POST /api/recordings` → 録音ページ | Gemini（話者A/B） | GCS のオブジェクト削除 |
-| B 録音アプリ | `/app/`（Zoho でログイン）→ `POST /api/app/visits`（商談記録を作る）→ 録音ページ | 同上 | 同上 |
+| B 録音アプリ | `/app/`（Zoho でログイン）→ `POST /api/app/visits`（下書き）→ 録音ページの「録音開始」で `POST /api/app/visits/commit`（商談記録を作る。2026-12-16） | 同上 | 同上 |
 | C デスクトップ | アプリ → `POST /api/desktop/upload-token` | Recall.ai（話者名つき） | Recall の録音削除 |
 | D モバイル SDK | 未提供。`app/pipeline/sources.py` にソースを1つ足す | — | — |
 

@@ -558,3 +558,89 @@ def test_recheck_does_not_block_when_zoho_is_unreachable(client: TestClient, run
     res = client.get("/api/app/me")
     assert res.status_code == 200
     assert _new_session_cookie(res) is None, "確かめられなかったので、次の操作でもう一度確かめる"
+
+
+# ---- 録音開始で商談記録を作る（defer と commit。2026-12-16 ユーザーの指示） ----
+
+
+def _draft_from(url: str) -> str:
+    assert url.startswith("/recorder/#v=") and url.endswith("&app=1")
+    return url.split("#v=")[1].split("&")[0]
+
+
+def test_deferred_visit_creates_no_record_until_commit(
+    client: TestClient, logged_in: TestClient, crm: FakeCrm
+) -> None:
+    crm.add("Accounts", "3001", {"Account_Name": "株式会社サンプル鋳造"})
+    res = logged_in.post(
+        "/api/app/visits",
+        json={"account_id": "3001", "contacts": ["田中 太郎", "山本 次郎"], "defer": True},
+        headers=WRITE_HEADERS,
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["draft"] is True and "record_id" not in body
+    assert crm.writes == [], "録音開始を押すまで CRM に何も作らない"
+    draft = _draft_from(body["recording_url"])
+    # 録音ページは Cookie を使わない（下書きの署名で確かめる）
+    client.cookies.clear()
+    res = client.post("/api/app/visits/commit", json={"draft": draft})
+    assert res.status_code == 200
+    committed = res.json()
+    assert committed["record_id"] == "new-1"
+    claims = verify(TOKEN_SECRET.encode(), committed["token"])
+    assert (claims.record_id, claims.client_id) == ("new-1", "default")
+    [(kind, module, _, data)] = crm.writes
+    assert (kind, module) == ("create", F.module)
+    assert data[F.owner] == {"id": APP_USER_ID}
+    assert data[F.account] == {"id": "3001"}
+    assert data[F.contact_name] == "田中 太郎、山本 次郎"
+    assert data[F.name].endswith("株式会社サンプル鋳造 訪問")
+
+
+def test_deferred_quick_visit(logged_in: TestClient, crm: FakeCrm) -> None:
+    res = logged_in.post("/api/app/visits", json={"quick": True, "defer": True}, headers=WRITE_HEADERS)
+    draft = _draft_from(res.json()["recording_url"])
+    assert crm.writes == []
+    assert logged_in.post("/api/app/visits/commit", json={"draft": draft}).status_code == 200
+    [(_, _, _, data)] = crm.writes
+    assert data[F.name].endswith(visits.QUICK_LABEL)
+
+
+@pytest.mark.parametrize("draft", ["x.y", "not-a-draft", "a" * 5000])
+def test_commit_rejects_bad_drafts(client: TestClient, crm: FakeCrm, draft: str) -> None:
+    assert client.post("/api/app/visits/commit", json={"draft": draft}).status_code in (401, 422)
+    assert crm.writes == []
+
+
+def test_commit_rejects_expired_draft_and_recording_tokens(client: TestClient, crm: FakeCrm) -> None:
+    from app.recording_token import issue
+    from app.visit_draft import DRAFT_TTL_SECONDS, issue_draft
+
+    visit = visits.NewVisit(
+        owner_id=APP_USER_ID, account_id=None, account_name="", new_customer=False, contacts=(), quick=True
+    )
+    expired = issue_draft(
+        TOKEN_SECRET.encode(), client_id="default", visit=visit, now=time.time() - DRAFT_TTL_SECONDS - 1
+    )
+    res = client.post("/api/app/visits/commit", json={"draft": expired})
+    assert res.status_code == 401 and "もう一度" in res.json()["detail"]
+    # 録音トークン（同じ鍵の署名）を下書きとして使えない
+    token = issue(TOKEN_SECRET.encode(), client_id="default", record_id="1", expires_at=int(time.time()) + 60)
+    assert client.post("/api/app/visits/commit", json={"draft": token}).status_code == 401
+    assert crm.writes == []
+
+
+def test_draft_roundtrip_keeps_japanese_names() -> None:
+    from app.visit_draft import issue_draft, verify_draft
+
+    visit = visits.NewVisit(
+        owner_id="9001",
+        account_id="3001",
+        account_name="株式会社サンプル鋳造",
+        new_customer=False,
+        contacts=("田中 太郎",),
+        contact_ids=("4001",),
+    )
+    draft = verify_draft(b"k", issue_draft(b"k", client_id="monodemo", visit=visit))
+    assert draft.client_id == "monodemo" and draft.visit == visit and draft.nonce

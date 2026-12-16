@@ -56,6 +56,8 @@ class MockServer {
     this.loggedIn = true;
     this.videoAnalysis = false;
     this.visits = [];
+    // 録音ページに渡した下書き（n → 入力）。商談記録は「録音開始」（commit）で作る
+    this.drafts = new Map();
     this.detailCalls = 0;
     this.headers = [];
     this.server = http.createServer((req, res) =>
@@ -154,10 +156,23 @@ class MockServer {
       let m = p.match(/^\/api\/app\/accounts\/(\d+)\/contacts$/);
       if (m) return this.json(res, 200, { contacts: CONTACTS[m[1]] || [] });
       if (p === "/api/app/visits" && req.method === "POST") {
-        const body = await this.body(req);
+        const { defer, ...body } = await this.body(req);
+        assert.equal(defer, true, "録音アプリは記録を作らずに録音ページを開く（defer）");
+        const n = `n${this.drafts.size + 1}`;
+        this.drafts.set(n, body);
+        this.lastDraft = body;
+        const draft = `${b64url({ v: 1, c: "default", n, an: body.account_name || "", nc: Boolean(body.new_customer), q: Boolean(body.quick) })}.sig`;
+        return this.json(res, 200, { draft: true, recording_url: `/recorder/#v=${draft}&app=1`, test: false });
+      }
+      if (p === "/api/app/visits/commit" && req.method === "POST") {
+        const { draft } = await this.body(req);
+        const n = JSON.parse(Buffer.from(draft.split(".")[0], "base64url").toString()).n;
+        const body = this.drafts.get(n);
+        assert.ok(body, "下書きが見つからない");
         const id = String(5000 + this.visits.length + 1);
         this.visits.push({ id, body });
-        return this.json(res, 200, { record_id: id, recording_url: `/recorder/#t=${makeToken(id)}&app=1`, test: false });
+        const token = makeToken(id);
+        return this.json(res, 200, { record_id: id, token, recording_url: `/recorder/#t=${token}&app=1`, test: false });
       }
       if (p === "/api/app/visits") {
         return this.json(res, 200, {
@@ -270,9 +285,13 @@ await run("最初の画面で、顧客との商談・何も入力せずに録音
   // 何も入力せずに録音：訪問先なしで記録を作り、すぐに録音画面へ
   await page.goto(`${server.origin}/app/`);
   await page.locator("#tab-start").waitFor();
+  const before = server.visits.length;
   await page.click("#btn-mode-quick");
-  await page.waitForURL(/\/recorder\/#t=.*&app=1/);
-  assert.deepEqual(server.visits.at(-1).body, { quick: true });
+  await page.waitForURL(/\/recorder\/#v=.*&app=1/);
+  assert.deepEqual(server.lastDraft, { quick: true });
+  await page.locator("#btn-start").waitFor();
+  assert.match(await page.locator("#record-info").textContent(), /訪問先なし/);
+  assert.equal(server.visits.length, before, "録音開始を押すまで商談記録は作らない（2026-12-16）");
   // 入力画面から最初の画面に戻れる
   await page.goto(`${server.origin}/app/#input`);
   await page.locator("#tab-input").waitFor();
@@ -305,9 +324,18 @@ await run("GPS の候補 → 担当者を複数選択・追加 → 録音画面�
   await page.locator("#tab-record").waitFor();
   assert.equal(await page.locator("#rec-contacts").textContent(), "田中 太郎、山本 次郎、鈴木 一郎");
   await shot(page, "04-record");
+  const before = server.visits.length;
   await page.click("#btn-open-recorder");
-  await page.waitForURL(/\/recorder\/#t=.*&app=1/);
+  await page.waitForURL(/\/recorder\/#v=.*&app=1/);
   await page.locator("#app-nav").waitFor();
+  assert.match(await page.locator("#record-info").textContent(), /株式会社サンプル鋳造/);
+  assert.equal(server.visits.length, before, "録音開始を押すまで商談記録は作らない");
+  assert.equal(await page.locator("#btn-report").isHidden(), true, "記録を作る前は「日報を見る」を出さない");
+  // 録音開始で記録を作り、作った記録のトークンに切り替えて録音を始める
+  await page.click("#btn-start");
+  await page.waitForURL(/\/recorder\/#t=.*&app=1/);
+  await page.locator("#rec-bar").waitFor();
+  assert.equal(server.visits.length, before + 1);
   const visit = server.visits.at(-1);
   assert.deepEqual(visit.body, {
     account_id: "3001",
@@ -341,8 +369,9 @@ await run("顧客検索 → 新規顧客を訪問先にする", async (page) => 
   await page.click("#btn-contacts-done");
   await page.click("#btn-to-record");
   await page.click("#btn-open-recorder");
-  await page.waitForURL(/\/recorder\//);
-  assert.deepEqual(server.visits.at(-1).body, {
+  await page.waitForURL(/\/recorder\/#v=/);
+  assert.match(await page.locator("#record-info").textContent(), /有限会社みなと鋳物（新規）/);
+  assert.deepEqual(server.lastDraft, {
     account_id: null,
     account_name: "有限会社みなと鋳物",
     new_customer: true,
