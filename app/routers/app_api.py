@@ -109,6 +109,8 @@ class VisitRequest(BaseModel):
     contact_ids: Annotated[list[str], Field(max_length=MAX_CONTACTS)] = []
     # true なら、ここでは商談記録を作らない。録音ページで「録音開始」を押したときに作る（2026-12-16 ユーザーの指示）
     defer: bool = False
+    # 画面が記録しようとしている会社（URL の ?c=）。ログインの会社と違えば作らない（2026-12-24。マルサン木型とデモを取り違えない）
+    client: Annotated[str, Field(max_length=32)] = ""
 
     @field_validator("account_id")
     @classmethod
@@ -127,6 +129,14 @@ class VisitRequest(BaseModel):
 
 @router.post("/visits")
 async def create_visit(body: VisitRequest, user: AppUserDep, rt: RuntimeDep) -> dict[str, Any]:
+    if body.client and body.client != user.client_id:
+        log_event(
+            logger, "app.client_mismatch", logging.WARNING, client_id=user.client_id, page_client=body.client
+        )
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "別の会社の CRM にログインしています。この会社の CRM のアカウントでログインし直してください",
+        )
     cs = rt.client_services(user.client_id)
     visit = await _prepare_visit(body, user.user_id, cs)
     if body.defer:

@@ -393,7 +393,7 @@ function renderRecord() {
 async function startRecording(btn, body) {
   btn.disabled = true;
   try {
-    const data = await api("/api/app/visits", { method: "POST", body: { ...body, defer: true } });
+    const data = await api("/api/app/visits", { method: "POST", body: { ...body, defer: true, client: state.client } });
     if (data.record_id) {
       try {
         window.sessionStorage.setItem(LAST_RECORD_KEY, data.record_id);
@@ -559,9 +559,9 @@ function wireEvents() {
 async function init() {
   const params = new URLSearchParams(window.location.search);
   const client = params.get("c");
-  // URL に会社（?c=）があるときだけ、ログイン中の会社と同じかを確かめる。無ければログイン中の会社をそのまま使う
-  const clientInUrl = Boolean(client && /^[a-z0-9][a-z0-9-]{0,31}$/.test(client));
-  if (clientInUrl) state.client = client;
+  // 会社（クライアント）は URL の ?c= だけで決める。無ければ default（マルサン木型）。ログイン中の会社で代わりにしない
+  // （2026-12-24：?c= の無い URL を、デモ用の CRM にログインしたままの端末で開き、デモ用の CRM に記録を作ってしまった）
+  state.client = client && /^[a-z0-9][a-z0-9-]{0,31}$/.test(client) ? client : "default";
   const loginError = params.get("login_error");
   wireEvents();
   try {
@@ -576,16 +576,25 @@ async function init() {
   }
   // ログインの Cookie は会社（クライアント）をまたいで1つ。URL の会社と違う会社のログインのまま使うと、
   // 別の会社の CRM に商談記録を作ってしまうので、URL の会社でログインし直してもらう
-  if (clientInUrl && state.me.client_id !== state.client) {
+  if (state.me.client_id !== state.client) {
     showLogin("other_client");
     return;
   }
-  state.client = state.me.client_id || state.client;
-  if (loginError) window.history.replaceState(null, "", `${window.location.pathname}${window.location.hash}`);
+  // 表示を消すときも会社（?c=）は URL に残す
+  if (loginError) {
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}?c=${encodeURIComponent(state.client)}${window.location.hash}`,
+    );
+  }
   show("view-loading", false);
   setChrome(true);
   $("user-name").textContent = state.me.user.name || state.me.user.email || "-";
   $("start-user").textContent = state.me.user.name || state.me.user.email || "-";
+  const clientLabel = state.me.client_name || state.client;
+  $("start-client").textContent = clientLabel;
+  $("client-name").textContent = clientLabel;
   show("btn-mode-video", Boolean(state.me.video_analysis));
   if (!state.me.gps_available) {
     $("btn-gps").disabled = true;

@@ -607,6 +607,21 @@ def test_deferred_quick_visit(logged_in: TestClient, crm: FakeCrm) -> None:
     assert data[F.name].endswith(visits.QUICK_LABEL)
 
 
+def test_visit_refuses_other_client_page(logged_in: TestClient, crm: FakeCrm) -> None:
+    """画面の会社（?c=）とログインの会社が違えば作らない（2026-12-24。マルサン木型とデモの CRM を取り違えない）。"""
+    res = logged_in.post(
+        "/api/app/visits", json={"quick": True, "defer": True, "client": "monodemo"}, headers=WRITE_HEADERS
+    )
+    assert res.status_code == 409
+    assert crm.writes == []
+    # 同じ会社なら通る（会社を送らない古い画面も通す）
+    for extra in ({"client": "default"}, {}):
+        res = logged_in.post(
+            "/api/app/visits", json={"quick": True, "defer": True, **extra}, headers=WRITE_HEADERS
+        )
+        assert res.status_code == 200 and res.json()["draft"] is True
+
+
 @pytest.mark.parametrize("draft", ["x.y", "not-a-draft", "a" * 5000])
 def test_commit_rejects_bad_drafts(client: TestClient, crm: FakeCrm, draft: str) -> None:
     assert client.post("/api/app/visits/commit", json={"draft": draft}).status_code in (401, 422)

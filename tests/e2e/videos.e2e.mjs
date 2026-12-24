@@ -168,6 +168,12 @@ try {
   assert.equal(await page.locator("#btn-login").getAttribute("href"), "/auth/login?c=other");
   assert.equal(await page.locator("#view-main").isHidden(), true);
 
+  // ?c= が無ければマルサン木型（default）。デモ（monodemo）のログインのままでは使わせない（2026-12-24）
+  await page.goto(`${server.origin}/app/videos.html`);
+  await page.locator("#view-login").waitFor({ state: "visible" });
+  assert.equal(await page.locator("#btn-login").getAttribute("href"), "/auth/login?c=default");
+  assert.equal(await page.locator("#view-main").isHidden(), true);
+
   // ログイン済み：これまでの解析が見え、動画を選ぶまでボタンは押せない
   await page.goto(`${server.origin}/app/videos.html?c=monodemo`);
   await page.locator("#view-main").waitFor({ state: "visible" });

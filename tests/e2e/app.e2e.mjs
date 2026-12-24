@@ -136,7 +136,7 @@ class MockServer {
       if (!this.loggedIn) return this.json(res, 401, { detail: "ログインしてください" });
       if (p === "/api/app/me") {
         return this.json(res, 200, {
-          client_id: "default",
+          client_id: this.meClient || "default",
           client_name: "テスト",
           user: { id: "9001", name: "金指 営業", email: "sales@example.com" },
           gps_available: true,
@@ -156,8 +156,9 @@ class MockServer {
       let m = p.match(/^\/api\/app\/accounts\/(\d+)\/contacts$/);
       if (m) return this.json(res, 200, { contacts: CONTACTS[m[1]] || [] });
       if (p === "/api/app/visits" && req.method === "POST") {
-        const { defer, ...body } = await this.body(req);
+        const { defer, client, ...body } = await this.body(req);
         assert.equal(defer, true, "録音アプリは記録を作らずに録音ページを開く（defer）");
+        assert.equal(client, "default", "画面の会社（?c=。無ければ default）を送る");
         const n = `n${this.drafts.size + 1}`;
         this.drafts.set(n, body);
         this.lastDraft = body;
@@ -268,10 +269,24 @@ await run("URL の会社と違う会社のログインのままなら、ログ�
   assert.equal(await page.locator("#tab-input").isVisible(), false, "入力画面は出さない");
 });
 
+await run("?c= の無い URL はマルサン木型（default）。別の会社のログインのままなら使わせない（2026-12-24）", async (page) => {
+  server.meClient = "monodemo";
+  try {
+    await page.goto(`${server.origin}/app/`);
+    await page.locator("#view-login").waitFor();
+    assert.equal(await page.locator("#btn-login").getAttribute("href"), "/auth/login?c=default");
+    assert.match(await page.locator("#login-error").textContent(), /別の会社の CRM にログインしています/);
+    assert.equal(await page.locator("#tab-start").isVisible(), false, "最初の画面は出さない");
+  } finally {
+    server.meClient = "";
+  }
+});
+
 await run("最初の画面で、顧客との商談・何も入力せずに録音・動画の解析を選ぶ", async (page) => {
   await page.goto(`${server.origin}/app/`);
   await page.locator("#tab-start").waitFor();
   assert.equal(await page.locator("#start-user").textContent(), "金指 営業");
+  assert.equal(await page.locator("#start-client").textContent(), "テスト", "記録する CRM（会社）を出す");
   assert.equal(await page.locator(".tabbar").isHidden(), true, "最初の画面では下のタブを出さない");
   assert.equal(await page.locator("#btn-mode-video").isHidden(), true, "動画の解析を使わない会社には出さない");
   await shot(page, "00-start");
