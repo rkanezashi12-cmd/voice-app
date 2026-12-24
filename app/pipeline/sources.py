@@ -190,6 +190,7 @@ class WebRecordingSource:
         record_id: str,
         *,
         dry_run: bool | None = None,
+        restore_from_seq: int | None = None,
     ) -> None:
         self.storage = storage
         self.ai = ai
@@ -198,13 +199,25 @@ class WebRecordingSource:
         self.record_id = record_id
         self.dry_run = dry_run
         self.prefix = ro.prefix(client_id, record_id)
+        self.restore_from_seq = restore_from_seq
+        # 文字起こしに使った音声。消すのはこれだけ（処理のあとに届いた音声を消さない。2026-12-24）
+        self.loaded: list[str] = []
 
     async def prepare(self) -> SourceInfo:
         return SourceInfo(record_id=self.record_id)
 
     async def load(self, ctx: MeetingContext, glossary: str) -> Transcript:
+        if self.restore_from_seq is not None:
+            first = self.restore_from_seq
+
+            def wanted(name: str) -> bool:
+                chunk = ro.parse_object(name, 0)
+                return chunk is not None and chunk.seq >= first
+
+            await self.storage.restore_deleted(self.prefix, wanted)
         objects = await self.storage.list(self.prefix)
         chunks = [c for c in (ro.parse_object(o.name, o.size) for o in objects) if c is not None]
+        self.loaded = [c.name for c in chunks]
         sessions = ro.group_sessions(chunks)
         if not sessions:
             raise PermanentError("録音データが見つかりません（1日を過ぎて自動削除された可能性があります）")
@@ -224,4 +237,6 @@ class WebRecordingSource:
         return await self.ai.transcribe(segments, ctx, glossary)
 
     async def cleanup(self) -> None:
-        await self.storage.delete_prefix(self.prefix, dry_run=self.dry_run)
+        """文字起こしに使った音声だけを消す。残り（処理のあとに届いた分など）はライフサイクル（1日）に任せる。"""
+        if self.loaded:
+            await self.storage.delete_objects(self.loaded, dry_run=self.dry_run)

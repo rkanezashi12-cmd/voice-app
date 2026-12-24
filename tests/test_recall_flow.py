@@ -180,6 +180,8 @@ async def test_bot_done_enqueues_processing_once(runtime: Runtime, tasks: FakeTa
         "recording_id": None,
         "wait_count": 0,
         "force": False,
+        "append": False,
+        "restore_from_seq": None,
     }
 
 

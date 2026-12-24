@@ -388,12 +388,14 @@ function renderRecord() {
   $("btn-open-recorder").disabled = !sel;
 }
 
-// 録音ページを開く。商談記録は、録音ページで「録音開始」を押したときに作る（defer。2026-12-16 ユーザーの指示）。
+// 録音ページを開く。商談記録はここで作る（defer: false）。
+// 2026-12-16 に「録音開始」で作る形（defer: true）にしたところ、iPhone で先に取ったマイクが無音になり、録音できなかった
+// （2026-12-24。10秒無音 → 約38秒で mic_ended）。実機で録音できることを確かめるまで defer は使わない。
 // 録音開始を押さずに戻れば、CRM には何も残らない
 async function startRecording(btn, body) {
   btn.disabled = true;
   try {
-    const data = await api("/api/app/visits", { method: "POST", body: { ...body, defer: true, client: state.client } });
+    const data = await api("/api/app/visits", { method: "POST", body: { ...body, defer: false, client: state.client } });
     if (data.record_id) {
       try {
         window.sessionStorage.setItem(LAST_RECORD_KEY, data.record_id);
