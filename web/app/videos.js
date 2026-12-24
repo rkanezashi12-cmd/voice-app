@@ -240,10 +240,10 @@ async function refresh() {
   }
 }
 
-// URL の会社（?c=）。録音アプリへのリンク・ログインに引き継ぐ（無ければログイン中の会社）
+// URL の会社（?c=）。無ければ default（マルサン木型）。ログイン中の会社で代わりにしない（2026-12-24。録音アプリと同じ）
 function clientInUrl() {
   const c = new URLSearchParams(window.location.search).get("c");
-  return c && /^[a-z0-9][a-z0-9-]{0,31}$/.test(c) ? c : "";
+  return c && /^[a-z0-9][a-z0-9-]{0,31}$/.test(c) ? c : "default";
 }
 
 function showLogin(client, otherClient) {
@@ -253,7 +253,7 @@ function showLogin(client, otherClient) {
     $("login-text").textContent =
       "別の会社の CRM にログインしています。この会社の CRM のアカウントで、ログインし直してください（Zoho に別のアカウントでログインしたままのときは、先に Zoho からログアウトしてください）。";
   }
-  $("btn-login").href = client ? `/auth/login?c=${encodeURIComponent(client)}` : "/app/";
+  $("btn-login").href = `/auth/login?c=${encodeURIComponent(client)}`;
   show("view-login", true);
 }
 
@@ -278,7 +278,7 @@ async function init() {
     return;
   }
   // ログインの Cookie は会社をまたいで1つ。URL の会社と違う会社のログインのまま使うと、別の会社の CRM に書くので止める
-  if (client && me.client_id !== client) {
+  if (me.client_id !== client) {
     showLogin(client, true);
     return;
   }
