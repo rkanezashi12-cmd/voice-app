@@ -12,6 +12,7 @@ Run workflow）からも起動できる。
 | `video` | GCS の `videos/<クライアント>/` に置いた動画を解析する（`scripts/video_analyze.sh`。docs/video-analysis.md）。`count` 本（0 は全部）。`force` で解析済みの動画もやり直す | client・count・force |
 | `mail-test` | メール通知のテストを Cloud Run から1通送り、結果（送れた・理由）を出す（`scripts/mail_test.sh`。docs/mail-notification.md） | client |
 | `usage` | Gemini の使用量と費用の目安・処理した件数（`scripts/usage_report.sh`） | hours |
+| `reprocess` ＋ `append` | 録音中に処理してしまった・処理のあとに届いた音声を、記録の文字起こしの続きとしてつなげ、全体を要約し直す。`restore_from` で、消した音声を連番から戻す。録音中（直近3分に音声が届いている）の記録では止まる | client・record_id・append・restore_from |
 | `trace` | 対面録音1件の、録音ページと音声の送信の記録（`scripts/recording_trace.sh`。読むだけ） | record_id・hours |
 | `logs` | 処理の記録を時系列で出す（`scripts/process_logs.sh`。ID・件数・状態・エラーの種類だけ） | hours |
 

@@ -157,7 +157,7 @@ class MockServer {
       if (m) return this.json(res, 200, { contacts: CONTACTS[m[1]] || [] });
       if (p === "/api/app/visits" && req.method === "POST") {
         const { defer, client, ...body } = await this.body(req);
-        assert.equal(defer, true, "録音アプリは記録を作らずに録音ページを開く（defer）");
+        assert.equal(defer, false, "録音アプリは記録を作ってから録音ページを開く（defer は iPhone で無音になる）");
         assert.equal(client, "default", "画面の会社（?c=。無ければ default）を送る");
         const n = `n${this.drafts.size + 1}`;
         this.drafts.set(n, body);

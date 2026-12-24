@@ -257,7 +257,7 @@ async def test_web_recording_flow(
     assert seen["kwargs"]["segment_seconds"] == 1200
     final = crm.writes_to("6001")[-1]
     assert final[F.transcript] == "話者A: 前半です。\n話者B: はい。\n話者A: 後半です。"
-    assert storage.deleted_prefixes == ["recordings/default/6001/"]
+    assert storage.objects == {}, "文字起こしに使った音声は消す"
     transcribe_calls = [c for c in llm.calls if c["task"] == "transcribe"]
     assert len(transcribe_calls) == 2
     assert transcribe_calls[0]["model"] == "gemini-test-audio"
@@ -368,16 +368,19 @@ async def test_web_recording_keeps_audio_when_the_client_is_dry_run(
     """クライアントの dry_run（2つ目のクライアントは true で始める）なら、サービス全体が書き込みでも音声を消さない。"""
     cs = runtime.client_services("default")
     cs.config = cs.config.model_copy(update={"dry_run": True})
-    storage.objects["recordings/default/6001/s/000000.m4a"] = b"audio"
+    name = "recordings/default/6001/s/000000.m4a"
+    storage.objects[name] = b"audio"
     source = await build_source(
         runtime, cs, ProcessRequest(client_id="default", source="web_recording", record_id="6001")
     )
+    source.loaded = [name]  # 文字起こしに使った音声
     await source.cleanup()
     assert storage.objects, "音声は残す"
     cs.config = cs.config.model_copy(update={"dry_run": False})
     source = await build_source(
         runtime, cs, ProcessRequest(client_id="default", source="web_recording", record_id="6001")
     )
+    source.loaded = [name]  # 文字起こしに使った音声
     await source.cleanup()
     assert not storage.objects
 
@@ -471,3 +474,70 @@ async def test_bot_is_corrected_by_default_and_summary_has_no_glossary(
     )
     summarize = next(c for c in llm.calls if c["task"] == "summarize")
     assert "丸三木型" not in summarize["parts"][0].text
+
+
+# ---- 録音中に処理してしまったとき（2026-12-24） ----
+
+REC = "recordings/default/6010/1727488500123-a-abc123"
+
+
+def _prepare_by_chunks(monkeypatch: pytest.MonkeyPatch, seen: list[int], after: Any = None) -> None:
+    async def fake_prepare(sessions: list[Any], download: Any, workdir: Any, **_: Any) -> list[AudioSegment]:
+        seen.extend(c.seq for s in sessions for c in s.chunks)
+        if after:
+            after()
+        return [AudioSegment(0, 0.0, 60.0, b"mp3")]
+
+    monkeypatch.setattr("app.services.audio.prepare_segments", fake_prepare)
+
+
+def _web(record_id: str, **kwargs: Any) -> ProcessRequest:
+    return ProcessRequest(client_id="default", source="web_recording", record_id=record_id, **kwargs)
+
+
+async def test_audio_arriving_during_processing_is_kept(
+    runtime: Runtime, crm: FakeCrm, storage: FakeStorage, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    crm.add(F.module, "6010", meeting_record(**{F.meeting_type: "対面"}))
+    storage.objects[f"{REC}/000000.m4a"] = b"audio"
+    seen: list[int] = []
+    _prepare_by_chunks(monkeypatch, seen, lambda: storage.objects.update({f"{REC}/000001.m4a": b"late"}))
+    assert (await run_process(runtime, _web("6010"), final_attempt=False)).status == "done"
+    assert list(storage.objects) == [f"{REC}/000001.m4a"], "処理のあとに届いた音声は消さない"
+    # 「足りないまま完了」で処理済みとして飛ばしても、文字起こししていない音声は消さない
+    assert (await run_process(runtime, _web("6010"), final_attempt=False)).status == "skipped"
+    assert list(storage.objects) == [f"{REC}/000001.m4a"]
+
+
+async def test_append_joins_late_audio_to_the_saved_transcript(
+    runtime: Runtime, crm: FakeCrm, storage: FakeStorage, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    crm.add(
+        F.module,
+        "6010",
+        meeting_record(**{F.meeting_type: "対面", F.status: "完了", F.transcript: "話者A: 前半です。"}),
+    )
+    storage.soft_deleted = {f"{REC}/{n:06d}.m4a": b"old" for n in (0, 1)}
+    storage.objects[f"{REC}/000002.m4a"] = b"late"
+    seen: list[int] = []
+    _prepare_by_chunks(monkeypatch, seen)
+    llm.transcribe_outputs = ["話者B: 後半です。"]
+    outcome = await run_process(runtime, _web("6010", append=True, restore_from_seq=1), final_attempt=False)
+    assert outcome.status == "done"
+    assert seen == [1, 2], "戻すのは指定した連番以降だけ"
+    assert crm.writes_to("6010")[-1][F.transcript] == "話者A: 前半です。\n話者B: 後半です。"
+    summarize = next(c for c in llm.calls if c["task"] == "summarize")
+    text = "".join(p.text for p in summarize["parts"])
+    assert "前半です。" in text and "後半です。" in text, "要約は全体で作り直す"
+    assert storage.objects == {}
+
+
+async def test_append_needs_a_complete_saved_transcript(
+    runtime: Runtime, crm: FakeCrm, storage: FakeStorage
+) -> None:
+    text = "話者A: 前半\n（以降省略：全体70,000文字）"
+    crm.add(F.module, "6010", meeting_record(**{F.status: "完了", F.transcript: text}))
+    storage.objects[f"{REC}/000002.m4a"] = b"late"
+    outcome = await run_process(runtime, _web("6010", append=True), final_attempt=True)
+    assert outcome.status == "failed"
+    assert storage.objects, "音声は残す"

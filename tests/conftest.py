@@ -64,6 +64,8 @@ class FakeStorage:
     objects: dict[str, bytes] = field(default_factory=dict)
     signed: list[tuple[str, str, int]] = field(default_factory=list)
     deleted_prefixes: list[str] = field(default_factory=list)
+    deleted_objects: list[str] = field(default_factory=list)
+    soft_deleted: dict[str, bytes] = field(default_factory=dict)
     dry_run: bool = False
     bucket_name: str = "bucket"
 
@@ -84,6 +86,19 @@ class FakeStorage:
 
     async def download(self, object_name: str, dest: Path) -> None:
         await asyncio.to_thread(dest.write_bytes, self.objects[object_name])
+
+    async def delete_objects(self, names: list[str], *, dry_run: bool | None = None) -> int:
+        self.deleted_objects.extend(names)
+        if self.dry_run if dry_run is None else dry_run:
+            return 0
+        for n in names:
+            del self.objects[n]
+        return len(names)
+
+    async def restore_deleted(self, prefix: str, want: Callable[[str], bool]) -> int:
+        back = {n: d for n, d in self.soft_deleted.items() if n.startswith(prefix) and want(n)}
+        self.objects.update(back)
+        return len(back)
 
     async def delete_prefix(self, prefix: str, *, dry_run: bool | None = None) -> int:
         self.deleted_prefixes.append(prefix)

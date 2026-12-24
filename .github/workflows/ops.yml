@@ -25,6 +25,14 @@ on:
         description: "「完了」の記録もやり直す（reprocess・video。日報は書き直される）"
         type: boolean
         default: false
+      append:
+        description: "処理のあとに届いた音声を、記録の文字起こしの続きとしてつなげる（reprocess）"
+        type: boolean
+        default: false
+      restore_from:
+        description: "消した音声のうち、この連番以降を戻してからつなげる（reprocess＋append。空なら戻さない）"
+        type: string
+        default: ""
       option:
         description: "クライアントの設定（client-mode）"
         type: choice
@@ -73,6 +81,8 @@ jobs:
       INPUT_CLIENT: ${{ inputs.client }}
       INPUT_RECORD_ID: ${{ inputs.record_id }}
       INPUT_FORCE: ${{ inputs.force }}
+      INPUT_APPEND: ${{ inputs.append }}
+      INPUT_RESTORE_FROM: ${{ inputs.restore_from }}
       INPUT_OPTION: ${{ inputs.option }}
       INPUT_HOURS: ${{ inputs.hours }}
       INPUT_COUNT: ${{ inputs.count }}
@@ -121,7 +131,10 @@ jobs:
         run: |
           FORCE=""
           [ "$INPUT_FORCE" = true ] && FORCE=1
-          CLIENT_ID="$INPUT_CLIENT" FORCE="$FORCE" bash scripts/reprocess.sh "$INPUT_RECORD_ID"
+          APPEND=""
+          [ "$INPUT_APPEND" = true ] && APPEND=1
+          CLIENT_ID="$INPUT_CLIENT" FORCE="$FORCE" APPEND="$APPEND" RESTORE_FROM="$INPUT_RESTORE_FROM" \
+            bash scripts/reprocess.sh "$INPUT_RECORD_ID"
 
       - name: クライアントの設定
         if: inputs.command == 'client-mode'

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -104,6 +105,42 @@ class StorageService:
 
     async def download(self, object_name: str, dest: Path) -> None:
         await asyncio.to_thread(self._bucket().blob(object_name).download_to_filename, str(dest))
+
+    def _delete_objects(self, names: list[str]) -> int:
+        for name in names:
+            self._bucket().blob(name).delete()
+        return len(names)
+
+    async def delete_objects(self, names: list[str], *, dry_run: bool | None = None) -> int:
+        """名前を指定して消す（処理していない音声を巻き込まないため、prefix ではなく読んだものだけを渡す）。"""
+        if self.dry_run if dry_run is None else dry_run:
+            log_event(logger, "dry_run.skip", operation="gcs.delete_objects", objects=len(names))
+            return 0
+        count = await asyncio.to_thread(self._delete_objects, names)
+        log_event(logger, "gcs.deleted", objects=count)
+        return count
+
+    def _restore_deleted(self, prefix: str, want: Callable[[str], bool]) -> int:
+        live = {o.name for o in self._list(prefix)}
+        latest: dict[str, int] = {}
+        for b in self._bucket().client.list_blobs(self.bucket_name, prefix=prefix, soft_deleted=True):
+            if b.name not in live and want(b.name):
+                latest[b.name] = max(latest.get(b.name, 0), int(b.generation))
+        for name, generation in latest.items():
+            self._bucket().restore_blob(name, generation=generation)
+        return len(latest)
+
+    async def restore_deleted(self, prefix: str, want: Callable[[str], bool]) -> int:
+        """消した音声を、バケットの「削除（復元可能）」から戻す。戻せなければ 0（残っている音声の処理は続ける）。"""
+        from google.api_core.exceptions import GoogleAPIError
+
+        try:
+            count = await asyncio.to_thread(self._restore_deleted, prefix, want)
+        except GoogleAPIError as exc:
+            log_event(logger, "gcs.restore_failed", logging.WARNING, error_code=type(exc).__name__)
+            return 0
+        log_event(logger, "gcs.restored", objects=count)
+        return count
 
     def _delete_prefix(self, prefix: str) -> int:
         count = 0

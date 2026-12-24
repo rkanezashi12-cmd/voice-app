@@ -25,7 +25,7 @@ from app.errors import AppError, ExternalServiceError, PermanentError, Transcrip
 from app.logs import log_event
 from app.pipeline import formatting as fmt
 from app.pipeline import notify
-from app.pipeline.models import MeetingContext, SummaryResult
+from app.pipeline.models import MeetingContext, SummaryResult, Transcript
 from app.pipeline.records import (
     find_by_recall_id,
     is_finished,
@@ -57,6 +57,10 @@ class ProcessRequest(BaseModel):
     recording_id: str | None = None
     wait_count: int = 0
     force: bool = False
+    # 対面録音：処理のあとに届いた音声を、商談記録に入っている文字起こしの続きとしてつなげ、全体を要約し直す
+    append: bool = False
+    # append のとき、消してしまった音声のうちこの連番以降を戻してから使う
+    restore_from_seq: int | None = None
 
 
 @dataclass(frozen=True)
@@ -72,7 +76,13 @@ async def build_source(rt: Any, cs: ClientServices, req: ProcessRequest) -> Tran
         if not req.record_id:
             raise PermanentError("record_id がありません")
         return WebRecordingSource(
-            rt.storage, rt.ai, rt.settings, cs.client_id, req.record_id, dry_run=cs.dry_run
+            rt.storage,
+            rt.ai,
+            rt.settings,
+            cs.client_id,
+            req.record_id,
+            dry_run=cs.dry_run,
+            restore_from_seq=req.restore_from_seq if req.append else None,
         )
     recall = await cs.recall()
     config = cs.config.need_recall()
@@ -150,9 +160,10 @@ class ProcessRun:
                 "処理対象の商談記録が分かりません（ボットの metadata に record_id がありません）"
             )
 
-        if self.record and is_finished(self.record, self.fm) and not self.req.force:
+        if self.record and is_finished(self.record, self.fm) and not (self.req.force or self.req.append):
             self._log("pipeline.skipped_finished")
             return ProcessOutcome("skipped", self.record_id)
+        earlier = self._earlier_transcript() if self.req.append else None
         if not self.info.has_media:
             raise PermanentError("録音データがありません（会議に参加できなかった可能性があります）")
 
@@ -169,6 +180,10 @@ class ProcessRun:
         if not transcript.utterances:
             raise PermanentError("文字起こし結果が空でした（音声が無音の可能性があります）")
         self._log("pipeline.transcribed", utterances=len(transcript.utterances), chars=transcript.char_count)
+
+        if earlier is not None:
+            transcript = Transcript([*earlier.utterances, *transcript.utterances])
+            self._log("pipeline.appended", utterances=len(transcript.utterances), chars=transcript.char_count)
 
         ai = self.rt.ai
         summary_glossary = ""
@@ -215,6 +230,20 @@ class ProcessRun:
             await self._attach_transcript(full_text, ctx)
         await self._notify_mail(ctx, summary, full_text, status)
         return ProcessOutcome("done", self.record_id)
+
+    def _earlier_transcript(self) -> Transcript:
+        """商談記録に入っている文字起こし（append で続きをつなげる元）。"""
+        f = self.fm.meeting_record
+        record = self.record or {}
+        parts = [str(record.get(k) or "") for k in (f.transcript, f.transcript_2)]
+        text = "\n".join(p for p in parts if p)
+        if not text:
+            raise PermanentError("つなげる元の文字起こしが商談記録にありません")
+        if fmt.TRUNCATED_MARK in text:
+            raise PermanentError(
+                "商談記録の文字起こしが途中で切れているので、つなげられません（全文は添付ファイル）"
+            )
+        return Transcript.from_text(text)
 
     async def _notify_mail(
         self, ctx: MeetingContext, summary: SummaryResult, full_text: str, status_value: str
@@ -395,7 +424,8 @@ class ProcessRun:
             await self.source.cleanup()
         except AppError as exc:
             self._log("media.delete_failed", logging.ERROR, error=exc.message)
-            if not self.final_attempt:
+            # つなげた記録は保存済み。再試行するともう一度つなげてしまうので、音声はライフサイクルに任せる
+            if not self.final_attempt and not self.req.append:
                 return ProcessOutcome("retry", self.record_id, exc.message)
         return None
 
