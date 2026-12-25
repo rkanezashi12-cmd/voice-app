@@ -158,7 +158,7 @@ class MockServer {
       if (p === "/api/app/visits" && req.method === "POST") {
         const { defer, client, ...body } = await this.body(req);
         assert.equal(defer, false, "録音アプリは記録を作ってから録音ページを開く（defer は iPhone で無音になる）");
-        assert.equal(client, "monodemo", "画面の会社（?c=。無ければ monodemo）を送る");
+        assert.equal(client, "monodemo", "画面の会社（?c=。必須）を送る");
         const n = `n${this.drafts.size + 1}`;
         this.drafts.set(n, body);
         this.lastDraft = body;
@@ -269,21 +269,18 @@ await run("URL の会社と違う会社のログインのままなら、ログ�
   assert.equal(await page.locator("#tab-input").isVisible(), false, "入力画面は出さない");
 });
 
-await run("?c= の無い URL はものづくりSFAデモ2（monodemo）。別の会社のログインのままなら使わせない（2026-12-25）", async (page) => {
-  server.meClient = "other";
-  try {
-    await page.goto(`${server.origin}/app/`);
-    await page.locator("#view-login").waitFor();
-    assert.equal(await page.locator("#btn-login").getAttribute("href"), "/auth/login?c=monodemo");
-    assert.match(await page.locator("#login-error").textContent(), /別の会社の CRM にログインしています/);
+await run("?c= の無い URL は、ログイン中でもエラーにする（どの会社にもつながない。2026-12-25）", async (page) => {
+  for (const query of ["", "?c=", "?c=Bad_ID", "?login_error=expired"]) {
+    await page.goto(`${server.origin}/app/${query}`);
+    await page.locator("#view-error").waitFor();
+    assert.match(await page.locator("#error-message").textContent(), /この URL では使えません/);
+    assert.equal(await page.locator("#view-login").isVisible(), false, "ログインさせない");
     assert.equal(await page.locator("#tab-start").isVisible(), false, "最初の画面は出さない");
-  } finally {
-    server.meClient = "";
   }
 });
 
 await run("最初の画面で、顧客との商談・何も入力せずに録音・動画の解析を選ぶ", async (page) => {
-  await page.goto(`${server.origin}/app/`);
+  await page.goto(`${server.origin}/app/?c=monodemo`);
   await page.locator("#tab-start").waitFor();
   assert.equal(await page.locator("#start-user").textContent(), "金指 営業");
   assert.equal(await page.locator("#start-client").textContent(), "テスト", "記録する CRM（会社）を出す");
@@ -298,7 +295,7 @@ await run("最初の画面で、顧客との商談・何も入力せずに録音
   await page.waitForURL(/\/app\/videos\.html\?c=monodemo$/);
   server.videoAnalysis = false;
   // 何も入力せずに録音：訪問先なしで記録を作り、すぐに録音画面へ
-  await page.goto(`${server.origin}/app/`);
+  await page.goto(`${server.origin}/app/?c=monodemo`);
   await page.locator("#tab-start").waitFor();
   const before = server.visits.length;
   await page.click("#btn-mode-quick");
@@ -308,14 +305,14 @@ await run("最初の画面で、顧客との商談・何も入力せずに録音
   assert.match(await page.locator("#record-info").textContent(), /訪問先なし/);
   assert.equal(server.visits.length, before, "録音開始を押すまで商談記録は作らない（2026-12-16）");
   // 入力画面から最初の画面に戻れる
-  await page.goto(`${server.origin}/app/#input`);
+  await page.goto(`${server.origin}/app/?c=monodemo#input`);
   await page.locator("#tab-input").waitFor();
   await page.click("a[href='#start']");
   await page.locator("#tab-start").waitFor();
 });
 
 await run("GPS の候補 → 担当者を複数選択・追加 → 録音画面へ引き継ぐ", async (page) => {
-  await page.goto(`${server.origin}/app/`);
+  await page.goto(`${server.origin}/app/?c=monodemo`);
   await page.locator("#tab-start").waitFor();
   await page.click("#btn-mode-meeting");
   await page.locator("#tab-input").waitFor();
@@ -369,7 +366,7 @@ await run("GPS の候補 → 担当者を複数選択・追加 → 録音画面�
 });
 
 await run("顧客検索 → 新規顧客を訪問先にする", async (page) => {
-  await page.goto(`${server.origin}/app/#input`);
+  await page.goto(`${server.origin}/app/?c=monodemo#input`);
   await page.locator("#tab-input").waitFor();
   await page.fill("#q", "港南");
   await page.click("#btn-search");
@@ -398,7 +395,7 @@ await run("顧客検索 → 新規顧客を訪問先にする", async (page) => 
 await run("日報：処理中から完了に自動で切り替わる", async (page) => {
   server.detailCalls = 0;
   await page.clock.install();
-  await page.goto(`${server.origin}/app/#report=5001`);
+  await page.goto(`${server.origin}/app/?c=monodemo#report=5001`);
   await page.locator("#report-detail").waitFor();
   await page.locator("#rd-progress").waitFor();
   await page.clock.fastForward(16000);

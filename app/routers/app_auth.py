@@ -19,7 +19,6 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 
-from app.clients import DEFAULT_CLIENT_ID
 from app.deps import RuntimeDep
 from app.errors import AppError, ConfigError
 from app.logs import log_event
@@ -43,30 +42,30 @@ router = APIRouter(prefix="/auth", tags=["app-auth"])
 STATE_TTL_SECONDS = 600
 
 
-def app_url(client_id: str, **params: str) -> str:
-    return f"/app/?{urlencode({'c': client_id, **params})}"
+def app_url(client_id: str | None, **params: str) -> str:
+    """録音アプリの URL。会社が分からないときは ?c= を付けない（画面は「この URL では使えません」になる）。"""
+    return f"/app/?{urlencode({**({'c': client_id} if client_id else {}), **params})}"
 
 
 def _cookie(resp: Response, name: str, value: str, *, max_age: int, path: str) -> None:
     resp.set_cookie(name, value, max_age=max_age, path=path, secure=True, httponly=True, samesite="lax")
 
 
-def _fail(client_id: str, reason: str) -> RedirectResponse:
+def _fail(client_id: str | None, reason: str) -> RedirectResponse:
     resp = RedirectResponse(app_url(client_id, login_error=reason), status_code=status.HTTP_302_FOUND)
     resp.delete_cookie(STATE_COOKIE, path="/auth", secure=True, httponly=True, samesite="lax")
     return resp
 
 
-def _hinted_client(request: Request) -> str:
-    """ログインを始めたときのクライアント（Cookie）。無い・形が違うときは DEFAULT_CLIENT_ID。"""
+def _hinted_client(request: Request) -> str | None:
+    """ログインを始めたときのクライアント（Cookie）。無い・形が違うときは None（どの会社にもつながない）。"""
     hint = request.cookies.get(CLIENT_HINT_COOKIE, "")
-    return hint if CLIENT_ID_RE.match(hint) else DEFAULT_CLIENT_ID
+    return hint if CLIENT_ID_RE.match(hint) else None
 
 
 @router.get("/login")
-async def login(
-    rt: RuntimeDep, c: Annotated[str, Query(max_length=32)] = DEFAULT_CLIENT_ID
-) -> RedirectResponse:
+async def login(rt: RuntimeDep, c: Annotated[str, Query(max_length=32)] = "") -> RedirectResponse:
+    # ?c= が無ければ 404（会社を推測しない。2026-12-25）
     if not CLIENT_ID_RE.match(c):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "クライアントが見つかりません")
     try:

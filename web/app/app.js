@@ -21,13 +21,11 @@ const $ = (id) => document.getElementById(id);
 const APP_HEADER = { "X-Requested-With": "meeting-notes-app" };
 const DRAFT_KEY = "app.draft";
 const LAST_RECORD_KEY = "app.lastRecord";
-// URL に ?c= が無いときの会社。このサービスはものづくりSFAデモ2 専用（2026-12-25。マルサン木型は別の環境に移した）
-const DEFAULT_CLIENT = "monodemo";
 const POLL_MS = 15000;
 const POLL_MAX = 40;
 
 const state = {
-  client: DEFAULT_CLIENT,
+  client: "",
   me: null,
   candidates: [],
   selected: null, // { id, name, newCustomer }
@@ -563,8 +561,13 @@ function wireEvents() {
 async function init() {
   const params = new URLSearchParams(window.location.search);
   const client = params.get("c");
-  // 会社（クライアント）は URL の ?c= だけで決める。無ければ DEFAULT_CLIENT。ログイン中の会社で代わりにしない
-  state.client = client && /^[a-z0-9][a-z0-9-]{0,31}$/.test(client) ? client : DEFAULT_CLIENT;
+  // 会社（クライアント）は URL の ?c= だけで決める。無ければどの会社にもつながず、エラーにする
+  // （2026-12-25 ユーザーの指示。?c= の無い URL は、別の環境に移したマルサン木型が使っていたもの）
+  if (!client || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(client)) {
+    showError("この URL では使えません。案内された URL（最後に ?c=… が付いたもの）で開いてください。");
+    return;
+  }
+  state.client = client;
   const loginError = params.get("login_error");
   wireEvents();
   try {

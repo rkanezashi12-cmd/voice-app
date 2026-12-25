@@ -729,7 +729,7 @@ async function startFromDraft() {
 // （記録をまだ作っていない下書きのときは「日報を見る」を出さない）
 function setupAppNav(client, recordId) {
   // 録音アプリの URL には会社（クライアント）を付ける
-  const app = `/app/?c=${encodeURIComponent(client || "monodemo")}`;
+  const app = client ? `/app/?c=${encodeURIComponent(client)}` : "/app/";
   const report = recordId ? `${app}#report=${encodeURIComponent(recordId)}` : `${app}#report`;
   $("app-tab-input").href = `${app}#input`;
   $("app-tab-report").href = report;

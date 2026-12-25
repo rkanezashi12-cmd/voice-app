@@ -168,7 +168,9 @@ def test_unreadable_state_returns_to_the_client_that_started_login(
     assert SESSION_COOKIE not in set_cookies(res)
 
 
-def test_bad_client_hint_falls_back_to_the_default_client(https_client: TestClient) -> None:
-    headers = {"cookie": f"{CLIENT_HINT_COOKIE}=Bad_ID"}
+@pytest.mark.parametrize("headers", [{}, {"cookie": f"{CLIENT_HINT_COOKIE}=Bad_ID"}])
+def test_unknown_client_is_not_guessed(https_client: TestClient, headers: dict[str, str]) -> None:
+    """会社が分からないときは、どの会社にもつながない（画面は「この URL では使えません」になる。2026-12-25）。"""
     res = https_client.get("/auth/callback", params={"code": "auth-code", "state": "broken"}, headers=headers)
-    assert res.headers["location"] == "/app/?c=monodemo&login_error=expired"
+    assert res.headers["location"] == "/app/?login_error=expired"
+    assert https_client.get("/auth/login").status_code == 404
