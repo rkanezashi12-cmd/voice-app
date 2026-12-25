@@ -240,10 +240,10 @@ async function refresh() {
   }
 }
 
-// URL の会社（?c=）。無ければものづくりSFAデモ2（録音アプリの DEFAULT_CLIENT と同じ）。ログイン中の会社で代わりにしない
+// URL の会社（?c=）。無い・形が違うときは空（どの会社にもつながない。録音アプリと同じ）
 function clientInUrl() {
   const c = new URLSearchParams(window.location.search).get("c");
-  return c && /^[a-z0-9][a-z0-9-]{0,31}$/.test(c) ? c : "monodemo";
+  return c && /^[a-z0-9][a-z0-9-]{0,31}$/.test(c) ? c : "";
 }
 
 function showLogin(client, otherClient) {
@@ -259,6 +259,10 @@ function showLogin(client, otherClient) {
 
 async function init() {
   const client = clientInUrl();
+  if (!client) {
+    showError("この URL では使えません。案内された URL（最後に ?c=… が付いたもの）で開いてください。");
+    return;
+  }
   $("file-input").addEventListener("change", onSelect);
   $("btn-upload").addEventListener("click", onUpload);
   $("btn-refresh").addEventListener("click", refresh);

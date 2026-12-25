@@ -16,9 +16,12 @@ Gemini で補正・要約して Zoho CRM に蓄積する。中小製造業の営
 - この文書と docs/ に残る「マルサン木型（default）」の記述は、移行前の記録。作業の指示としては使わない
 - GCP は `voice-ai-510014` の Cloud Run `meeting-notes`。Recall.ai（東京）のアカウントは、マルサン木型と共通のまま（2026-12-25 時点。
   鍵の作り直し・Webhook の送り先の変更は、マルサン木型のボットも止めるおそれがあるので、ユーザーに確認してから）
-- クライアントの設定は Cloud Run の `CLIENTS_CONFIG_JSON`（`app/clients.py`）。クライアントを指定しないときは `monodemo`
-  （`deploy/ops.env` の `DEFAULT_CLIENT`、`app/clients.py` の `DEFAULT_CLIENT_ID`、`web/app/` の `DEFAULT_CLIENT`）。
-  `RETIRED_CLIENTS`（`default`）を指定したスクリプトは止まる
+- クライアントの設定は Cloud Run の `CLIENTS_CONFIG_JSON`（`app/clients.py`）。スクリプトでクライアントを指定しないときは `monodemo`
+  （`deploy/ops.env` の `DEFAULT_CLIENT`）。`RETIRED_CLIENTS`（`default`）を指定したスクリプトは止まる
+- **録音アプリの URL は `/app/?c=monodemo`。`?c=` の無い URL はエラーにする**（2026-12-25 ユーザーの指示。移行前のマルサン木型の URL なので、
+  デモ2 につながないこと）
+- **マルサン木型の Zoho のリフレッシュトークンを取り消さない。Self Client を変えない・消さない**（新しいアプリと Web フォームの業者が
+  同じものを使っている。2026-12-25 ユーザーの指示）
 - シークレットの名前は `monodemo-zoho-client-id` のように頭に `monodemo-` を付ける。頭に何も付かない `zoho-client-id`・`backend-api-key`・
   `app-login-client-id` などはマルサン木型が使っていたもので、消さずに残してある（読まない・変えない）。
   `recall-api-key`・`recall-webhook-secret`・`recording-token-secret` は `monodemo` も使うので消さない

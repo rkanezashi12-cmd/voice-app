@@ -4,9 +4,12 @@ from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import pytest
 from fastapi.testclient import TestClient
 
+from app.clients import ClientRegistry
 from app.errors import ExternalServiceError
+from app.runtime import Runtime
 from tests.conftest import API_KEY, FM, F, FakeCrm, FakeStorage, FakeTasks, recording_token
 
 SESSION = "1727488500123-a-abc123"
@@ -23,6 +26,31 @@ def test_issue_test_url_requires_api_key(client: TestClient) -> None:
         "/api/recordings", json={"record_id": "test-1", "test": True}, headers={"X-API-Key": "wrong"}
     )
     assert res.status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/api/recordings", {"record_id": "5001"}),
+        ("/api/bots", {"record_id": "5001", "meeting_url": "https://meet.google.com/abc-defg-hij"}),
+    ],
+)
+def test_api_key_of_a_removed_client_is_rejected(
+    client: TestClient,
+    runtime: Runtime,
+    crm: FakeCrm,
+    tasks: FakeTasks,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    body: dict[str, Any],
+) -> None:
+    """設定から外したクライアント（移行済みのマルサン木型）の古い API キーは 401。CRM には何も書かない（2026-12-25）。"""
+    headers = {"X-API-Key": API_KEY}
+    monkeypatch.setenv("TEST_REMAINING_API_KEY", "key-of-the-remaining-client")
+    remaining = {"clients": {"monodemo": {"api_key": "env:TEST_REMAINING_API_KEY"}}}
+    runtime.registry = ClientRegistry.from_dict(remaining)
+    assert client.post(path, json=body, headers=headers).status_code == 401
+    assert not crm.writes and not tasks.enqueued
 
 
 def test_issue_test_url(client: TestClient) -> None:

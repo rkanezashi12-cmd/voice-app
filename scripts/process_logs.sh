@@ -16,6 +16,8 @@ MINUTES="${1:-60}"
 EVENTS=(
   # 入口B：対面録音（録音アプリで記録を作った・録音用URLを出した・録音ページからの完了）
   app.visit_created app.client_mismatch recording.url_issued recording.already_processed recording.record_not_found recording.record_check_failed recording.completed
+  # CRM からの呼び出しを断った（X-API-Key が違う。移行済みの会社の古い API キーなど）
+  auth.api_key_rejected
   # 入口A：ボット（予約・Recall.ai からの通知・文字起こしの取得・録画の削除）
   bot.reserved recall.bot_created recall.bot_507_retry webhook.received webhook.ignored recall.event_parsed
   recall.status_written recall.status_stale recall.status_no_record recall.event_ignored recall_event.failed
