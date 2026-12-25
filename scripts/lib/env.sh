@@ -23,4 +23,11 @@ SERVICE="${SERVICE:-meeting-notes}"
 RUN_SA="${RUN_SA:-${SERVICE}-run@${PROJECT}.iam.gserviceaccount.com}"
 TASKS_SA="${TASKS_SA:-${SERVICE}-tasks@${PROJECT}.iam.gserviceaccount.com}"
 export PROJECT REGION SERVICE RUN_SA TASKS_SA
-unset _voice_app_root _voice_app_env _k _v
+# ほかの環境に移したクライアント（マルサン木型の default など。2026-12-25）は、ここから操作させない
+for _c in ${RETIRED_CLIENTS:-}; do
+  if [ "${APP_CLIENT:-}" = "$_c" ] || [ "${CLIENT_ID:-}" = "$_c" ]; then
+    printf 'エラー: クライアント %s は別の環境に移しました。ここからは操作できません\n' "$_c" >&2
+    exit 1
+  fi
+done
+unset _voice_app_root _voice_app_env _k _v _c

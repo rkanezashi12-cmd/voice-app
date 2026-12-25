@@ -14,7 +14,7 @@ set -euo pipefail
 # shellcheck source=scripts/lib/env.sh
 source "$(dirname "$0")/lib/env.sh"
 RECORD_ID="${1:-}"
-CLIENT_ID="${CLIENT_ID:-default}"
+CLIENT_ID="${CLIENT_ID:-${DEFAULT_CLIENT:-}}"
 FORCE_JSON=false
 [ "${FORCE:-}" = 1 ] && FORCE_JSON=true
 APPEND_JSON=false

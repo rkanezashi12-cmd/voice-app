@@ -74,7 +74,9 @@ FAKE_GCLOUD = r"""#!/usr/bin/env bash
 printf '%q ' "$@" >> "$SIM/gcloud.log"; echo >> "$SIM/gcloud.log"
 fake_key() { echo "AIzaSyFake_${1//-/_}"; }
 case "$1 $2" in
-  "config set" | "secrets add-iam-policy-binding" | "logging read" | "tasks create-http-task") exit 0 ;;
+  "config set" | "secrets add-iam-policy-binding" | "tasks create-http-task") exit 0 ;;
+  # ログの検索の結果は $SIM/log（無ければ空）
+  "logging read") cat "$SIM/log" 2>/dev/null || true ;;
   "secrets describe")
     [ "$3" = recording-token-secret ] || [ -f "$SIM/store/$3" ] ;;
   "secrets versions")
@@ -177,6 +179,10 @@ def _run_setup_recall(
     return _run_script(sim, "setup_recall.sh", answers, clients)
 
 
+# スクリプトそのもののテスト：クライアントを指定しないときは default。移したクライアントの制限（deploy/ops.env）は外す
+GENERIC_CLIENT = {"APP_CLIENT": "default", "RETIRED_CLIENTS": "none"}
+
+
 def _prepare(sim: Path, clients: dict, extra_env: dict[str, str] | None = None) -> dict[str, str]:
     """偽の Cloud Run のサービスを置き、偽の gcloud を先に見つける環境変数を返す。"""
     env = [
@@ -187,7 +193,7 @@ def _prepare(sim: Path, clients: dict, extra_env: dict[str, str] | None = None) 
     service = {"spec": {"template": {"spec": {"containers": [{"env": env}]}}}, "status": {"url": "https://x"}}
     (sim / "service.json").write_text(json.dumps(service), encoding="utf-8")
     (sim / "gcloud.log").write_text("", encoding="utf-8")
-    return {**os.environ, "PATH": f"{sim / 'bin'}:{os.environ['PATH']}", "SIM": str(sim)}
+    return {**os.environ, "PATH": f"{sim / 'bin'}:{os.environ['PATH']}", "SIM": str(sim), **GENERIC_CLIENT}
 
 
 def _run_script(
@@ -937,48 +943,81 @@ def test_setup_recorder_test_refuses_to_run_again(recall_sim: Path) -> None:
     assert _env_updates(recall_sim) == []
 
 
-# ---- marusan_snapshot.sh：マルサン木型（default）の設定が変わっていないかを確かめる ----
+# ---- remove_client.sh：別の環境に移したクライアントを外す。移したクライアントは操作させない ----
+
+REMOVE_ENV = {"REMOVE_CLIENT": "default"}
 
 
-def _snapshot(
-    sim: Path, mode: str, clients: dict, extra_env: dict[str, str] | None = None
-) -> subprocess.CompletedProcess:
-    env = {"SNAPSHOT": str(sim / "snapshot.json")}
-    return _run_script(
-        sim, "marusan_snapshot.sh", [], clients, extra_env=extra_env, args=(mode,), proc_env=env
+def test_remove_client_removes_only_that_client(recall_sim: Path) -> None:
+    clients = _two_clients(recall=MARUSAN["recall"], dry_run=False)
+    res = _run_script(recall_sim, "remove_client.sh", [], clients, args=("--apply",), proc_env=REMOVE_ENV)
+    assert res.returncode == 0, res.stderr
+    deployed = _deployed_config(recall_sim)
+    assert deployed == {"clients": {"monodemo": clients["clients"]["monodemo"]}}, "残すほうは変えない"
+    ClientRegistry.from_dict(deployed)
+    assert not [c for c in _gcloud_calls(recall_sim) if c[0] == "secrets"], "シークレットには触らない"
+
+
+def test_remove_client_without_apply_changes_nothing(recall_sim: Path) -> None:
+    res = _run_script(recall_sim, "remove_client.sh", [], _two_clients(), proc_env=REMOVE_ENV)
+    assert res.returncode == 0 and "外せます" in res.stdout, res.stderr
+    assert _env_updates(recall_sim) == []
+
+
+def test_remove_client_stops_when_still_used(recall_sim: Path) -> None:
+    (recall_sim / "log").write_text("app.login\nrecording.completed\napp.login\n")
+    res = _run_script(
+        recall_sim, "remove_client.sh", [], _two_clients(), args=("--apply",), proc_env=REMOVE_ENV
     )
+    assert res.returncode == 1 and "まだ使われています" in res.stderr
+    assert "app.login,2" in res.stdout
+    assert _env_updates(recall_sim) == []
 
 
-def test_marusan_snapshot_passes_when_only_monodemo_changes(recall_sim: Path) -> None:
-    for name in ("zoho-client-id", "recall-api-key"):
-        (recall_sim / "store" / name).write_text("x")
-    (recall_sim / "store" / "apikey-app-geocoding-20260101000000").write_text(OLD_KEY_CREATED)
-    assert _snapshot(recall_sim, "save", {"clients": {"default": MARUSAN}}).returncode == 0
-    saved = (recall_sim / "snapshot.json").read_text()
-    assert "x" not in json.loads(saved)["secret_versions"].values(), "シークレットの値は控えない"
-    # monodemo を足し、monodemo のシークレットと地図のキーを作っても OK
-    (recall_sim / "store" / "monodemo-zoho-client-id").write_text("y")
-    (recall_sim / "store" / "apikey-monodemo-app-geocoding-20261014000000").write_text(OLD_KEY_CREATED)
-    res = _snapshot(recall_sim, "check", _two_clients())
-    assert res.returncode == 0, res.stdout + res.stderr
-    assert "OK" in res.stdout
-    assert not [c for c in _gcloud_calls(recall_sim) if c[:3] == ["run", "services", "update"]], (
-        "読み取りだけ"
+@pytest.mark.parametrize(
+    ("client", "clients", "code"),
+    [("monodemo", None, 1), ("default", {"clients": {"default": MARUSAN}}, 1), ("gone", None, 0)],
+)
+def test_remove_client_refuses_or_skips(
+    recall_sim: Path, client: str, clients: dict | None, code: int
+) -> None:
+    """使っているクライアント・最後の1つは外さない。もう無いなら何もしない。"""
+    res = _run_script(
+        recall_sim,
+        "remove_client.sh",
+        [],
+        clients or _two_clients(),
+        args=("--apply",),
+        proc_env={"REMOVE_CLIENT": client},
     )
+    assert res.returncode == code, res.stderr
+    assert _env_updates(recall_sim) == []
 
 
-def test_marusan_snapshot_detects_changes(recall_sim: Path) -> None:
-    (recall_sim / "store" / "zoho-refresh-token").write_text("x")
-    assert _snapshot(recall_sim, "save", {"clients": {"default": MARUSAN}}).returncode == 0
-    # default のシークレットに新しい版が足された・設定が変わった・DRY_RUN が変わった
-    (recall_sim / "store" / ".ver-zoho-refresh-token").write_text("2")
-    changed = json.loads(json.dumps(MARUSAN))
-    changed["recall"]["bot_name"] = "別の名前"
-    res = _snapshot(recall_sim, "check", {"clients": {"default": changed}}, extra_env={"DRY_RUN": "false"})
-    assert res.returncode == 1
-    assert "シークレット zoho-refresh-token の版: 1 → 2" in res.stdout
-    assert "クライアント設定の default が変わっています" in res.stdout
-    assert "DRY_RUN が変わっています" in res.stdout
+@pytest.mark.parametrize(
+    ("script", "key"),
+    [
+        ("setup_zoho_connection.sh", "APP_CLIENT"),
+        ("setup_recall.sh", "APP_CLIENT"),
+        ("setup_app_login.sh", "APP_CLIENT"),
+        ("rotate_api_key.sh", "APP_CLIENT"),
+        ("client_mode.sh", "APP_CLIENT"),
+        ("reprocess.sh", "CLIENT_ID"),
+    ],
+)
+def test_scripts_refuse_the_retired_client(recall_sim: Path, script: str, key: str) -> None:
+    """マルサン木型（default）は 2026-12-25 に別の環境へ移した。ここのスクリプトでは触れない。"""
+    proc_env = {"RETIRED_CLIENTS": "default", "APP_CLIENT": "", key: "default"}
+    res = _run_script(recall_sim, script, ["yes"], _two_clients(), args=("1",), proc_env=proc_env)
+    assert res.returncode == 1 and "別の環境に移しました" in res.stderr
+    assert _gcloud_calls(recall_sim) == []
+
+
+def test_rotate_api_key_without_client_uses_monodemo(recall_sim: Path) -> None:
+    proc_env = {"RETIRED_CLIENTS": "default", "APP_CLIENT": ""}
+    res = _run_script(recall_sim, "rotate_api_key.sh", [], _two_clients(), proc_env=proc_env)
+    assert res.returncode == 1 and "monodemo-backend-api-key が見つかりません" in res.stderr
+    assert _saved(recall_sim) == []
 
 
 def test_setup_app_login_skips_enabling_apis_that_are_already_enabled(recall_sim: Path) -> None:

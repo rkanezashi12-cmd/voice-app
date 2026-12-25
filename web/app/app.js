@@ -21,11 +21,13 @@ const $ = (id) => document.getElementById(id);
 const APP_HEADER = { "X-Requested-With": "meeting-notes-app" };
 const DRAFT_KEY = "app.draft";
 const LAST_RECORD_KEY = "app.lastRecord";
+// URL に ?c= が無いときの会社。このサービスはものづくりSFAデモ2 専用（2026-12-25。マルサン木型は別の環境に移した）
+const DEFAULT_CLIENT = "monodemo";
 const POLL_MS = 15000;
 const POLL_MAX = 40;
 
 const state = {
-  client: "default",
+  client: DEFAULT_CLIENT,
   me: null,
   candidates: [],
   selected: null, // { id, name, newCustomer }
@@ -561,9 +563,8 @@ function wireEvents() {
 async function init() {
   const params = new URLSearchParams(window.location.search);
   const client = params.get("c");
-  // 会社（クライアント）は URL の ?c= だけで決める。無ければ default（マルサン木型）。ログイン中の会社で代わりにしない
-  // （2026-12-24：?c= の無い URL を、デモ用の CRM にログインしたままの端末で開き、デモ用の CRM に記録を作ってしまった）
-  state.client = client && /^[a-z0-9][a-z0-9-]{0,31}$/.test(client) ? client : "default";
+  // 会社（クライアント）は URL の ?c= だけで決める。無ければ DEFAULT_CLIENT。ログイン中の会社で代わりにしない
+  state.client = client && /^[a-z0-9][a-z0-9-]{0,31}$/.test(client) ? client : DEFAULT_CLIENT;
   const loginError = params.get("login_error");
   wireEvents();
   try {

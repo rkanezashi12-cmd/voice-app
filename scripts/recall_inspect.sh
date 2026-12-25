@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 # 接続先の GCP（PROJECT・REGION・SERVICE・RUN_SA・TASKS_SA）は deploy/ops.env から読む
 # shellcheck source=scripts/lib/env.sh
 source scripts/lib/env.sh
-APP_CLIENT="${APP_CLIENT:-default}"
+APP_CLIENT="${APP_CLIENT:-${DEFAULT_CLIENT:-}}"
 KIND="${1:-}"
 OBJECT_ID="${2:-}"
 fail() {

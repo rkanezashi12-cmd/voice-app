@@ -23,6 +23,9 @@ from app.errors import ConfigError
 from app.field_map import FieldMap, build_field_map
 from app.recording_token import CLIENT_ID_RE
 
+# クライアントの指定が無いときに使う（録音アプリのログイン。web/app の DEFAULT_CLIENT と同じ）
+DEFAULT_CLIENT_ID = "monodemo"
+
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)

@@ -240,10 +240,10 @@ async function refresh() {
   }
 }
 
-// URL の会社（?c=）。無ければ default（マルサン木型）。ログイン中の会社で代わりにしない（2026-12-24。録音アプリと同じ）
+// URL の会社（?c=）。無ければものづくりSFAデモ2（録音アプリの DEFAULT_CLIENT と同じ）。ログイン中の会社で代わりにしない
 function clientInUrl() {
   const c = new URLSearchParams(window.location.search).get("c");
-  return c && /^[a-z0-9][a-z0-9-]{0,31}$/.test(c) ? c : "default";
+  return c && /^[a-z0-9][a-z0-9-]{0,31}$/.test(c) ? c : "monodemo";
 }
 
 function showLogin(client, otherClient) {

@@ -2,30 +2,27 @@
 
 オンライン商談（Zoom / Teams / Google Meet）と対面商談の会話を文字起こしし、
 Gemini で補正・要約して Zoho CRM に蓄積する。中小製造業の営業向け。
-複数のクライアント企業に展開する前提で、設定はクライアント単位に分ける（1つの Cloud Run に複数のクライアント）。
+設定はクライアント単位に分ける作り（1つの Cloud Run に複数のクライアントも置ける）だが、今は「ものづくりSFAデモ2」専用。
 
-## 0. クライアント一覧
+## 0. このリポジトリは「ものづくりSFAデモ2」専用（2026-12-25 ユーザーの指示）
 
 | クライアント ID | CRM（組織） | DC | 組織 ID | 状態 |
 |---|---|---|---|---|
-| `default` | 株式会社マルサン木型製作所（お客様の本番 CRM） | us | — | 稼働中。**ほかのクライアントの作業では変えない**（マルサン木型の改修は、ユーザーの指示でこれまでどおり行う） |
-| `monodemo` | ものづくりSFAデモ2（domain `monodemo2`。デモ用。ユーザー1名） | us | `6719392000000020005` | 2026-10-14 追加中（docs/monodemo.md） |
+| `monodemo` | ものづくりSFAデモ2（domain `monodemo2`。デモ用。ユーザー1名） | us | `6719392000000020005` | 稼働中（docs/monodemo.md） |
 
-- GCP（`voice-ai-510014` の Cloud Run `meeting-notes`）と Recall.ai（東京のアカウント）は全クライアントで共通
-- クライアントの設定は Cloud Run の `CLIENTS_CONFIG_JSON`（`app/clients.py`）。足すのは `scripts/setup_client.sh`
-- **シークレットの名前はクライアントごとに分ける。** `default` は今の名前（`zoho-client-id` など）のまま、ほかは
-  `<クライアント ID>-zoho-client-id` のように頭に付ける（`setup_zoho_connection.sh` / `setup_recall.sh` / `setup_app_login.sh` /
-  `rotate_api_key.sh` は `APP_CLIENT=<ID>` で切り替える）。あるクライアントの作業で、ほかのクライアントのシークレット・設定を変えない
-- Recall.ai のアカウントを共有するクライアントは、Webhook の送り先も署名用シークレットも共通。通知はボット・アップロードの
-  `metadata.client_id` で振り分ける（`app/routers/webhooks.py`。署名が合うクライアントに限る）。同じアカウントに送り先を足さない
-- `DRY_RUN`・`CRM_TEST_RECORDS` はサービス全体の設定で、クライアントごとに `dry_run`・`crm_test_records` で上書きできる
-  （`default` は上書きしない。ほかのクライアントは `scripts/client_mode.sh` で切り替える。`default` で `client_mode.sh` が
-  変えられるのはボットの補正（`--no-bot-correct` / `--bot-correct`）と全文の添付（`--attach-on` / `--attach-off`。2026-11-10）だけ）
-- ほかのクライアントの作業では、前後で `scripts/marusan_snapshot.sh save` / `check` を実行し、`default` の設定・シークレットの版・
-  DRY_RUN が変わっていないことを確かめる（読み取りだけ）
-- マルサン木型（`default`）の作業は、これまでどおり `APP_CLIENT` を付けずにスクリプトを実行する（`go_live.sh` もサービス全体＝マルサン木型）。
-  わざとマルサン木型の設定・シークレットを変えたあとは `marusan_snapshot.sh save` で控えを取り直す（取り直さないと次の `check` で違いが出る）。
-  コードの変更・デプロイは全クライアントに同時に効くので、マルサン木型の改修でも monodemo を壊さないか（逆も）をテストで確かめる
+- **マルサン木型（旧 `default`）は、別の GCP と別のリポジトリ `marusan-meeting-notes` に移行済み。ここではマルサン木型の修正もアクセスも
+  しない**（CRM・新しい GCP・`marusan-meeting-notes` のどれも読まない・変えない）。マルサン木型の作業を頼まれたら、別のチャット
+  （`marusan-meeting-notes`）で行うと伝える。逆に、マルサン木型のための変更をこのリポジトリに入れない
+- この文書と docs/ に残る「マルサン木型（default）」の記述は、移行前の記録。作業の指示としては使わない
+- GCP は `voice-ai-510014` の Cloud Run `meeting-notes`。Recall.ai（東京）のアカウントは、マルサン木型と共通のまま（2026-12-25 時点。
+  鍵の作り直し・Webhook の送り先の変更は、マルサン木型のボットも止めるおそれがあるので、ユーザーに確認してから）
+- クライアントの設定は Cloud Run の `CLIENTS_CONFIG_JSON`（`app/clients.py`）。クライアントを指定しないときは `monodemo`
+  （`deploy/ops.env` の `DEFAULT_CLIENT`、`app/clients.py` の `DEFAULT_CLIENT_ID`、`web/app/` の `DEFAULT_CLIENT`）。
+  `RETIRED_CLIENTS`（`default`）を指定したスクリプトは止まる
+- シークレットの名前は `monodemo-zoho-client-id` のように頭に `monodemo-` を付ける。頭に何も付かない `zoho-client-id`・`backend-api-key`・
+  `app-login-client-id` などはマルサン木型が使っていたもので、消さずに残してある（読まない・変えない）。
+  `recall-api-key`・`recall-webhook-secret`・`recording-token-secret` は `monodemo` も使うので消さない
+- `monodemo` の `dry_run`・`crm_test_records`・`features.*` は ops の client-mode（`scripts/client_mode.sh`）で切り替える
 
 ---
 
@@ -55,12 +52,11 @@ Gemini で補正・要約して Zoho CRM に蓄積する。中小製造業の営
   - GCP の構築・デプロイの前に、スキル gcp-bootstrap を読む（正本 rkanezashi12-cmd/claude-skills の skills/gcp-bootstrap/SKILL.md。
     スキル一覧に無ければ add_repo して読む）。新しく確かめたことはスキルに追記して push する
   - **Cloud Shell をユーザーにお願いしない**（2026-11-10 ユーザーの指示。ほかの案件と同じ）。デプロイ・クライアントの設定・再処理・
-    費用やログの確認は、Claude が ops で行う。マルサン木型の控え（`marusan_snapshot.sh`）も ops が前後で取る。
+    費用やログの確認は、Claude が ops で行う。
     例外は鍵の値を入れる作業だけ（Zoho の Self Client の Secret・認可コード、Recall.ai の API キーなど。`setup_zoho_connection.sh`・
     `crm_setup.py`・`setup_recall.sh`・`setup_app_login.sh`・`setup_mail.sh`（Gmail のアプリパスワード））：リポジトリが公開で Actions の入力も見えるので、値は Cloud Shell で入れてもらう
   - **PR は Claude が作り、CI（test）が通ったら Claude がマージする**（2026-11-10 ユーザーの指示）。アプリのコードが変わったら、
-    続けて ops の deploy まで行い、結果を伝える。ただしマルサン木型（default）の設定を変える ops（`client-mode` の default など）は、
-    ユーザーの指示があるときだけ
+    続けて ops の deploy まで行い、結果を伝える
 
 ## 2. 絶対ルール
 
@@ -73,7 +69,6 @@ Gemini で補正・要約して Zoho CRM に蓄積する。中小製造業の営
    ID・件数・文字数・所要時間だけを出す（`tests/test_logging_redaction.py` で検査している）。
 5. **`DRY_RUN=true`（既定）では外部への書き込み（CRM の作成・更新、音声の削除）を行わずログだけ出す。**
    クライアントの `dry_run` があればそちらが優先（`ClientServices.dry_run`）。実書き込みはユーザーの指示があるときだけ。
-   - `default`：**お客様（株式会社マルサン木型製作所）の本番 Zoho CRM**。開発・お客様向けのデモはここで行ってきた
    - `monodemo`：デモ用の CRM（ものづくりSFAデモ2）。`dry_run=true` で始め、書き込みに切り替えるのはユーザーの指示があるときだけ
      （`APP_CLIENT=monodemo bash scripts/client_mode.sh --write`）
 6. **CRM への書き込みはカスタムモジュール「商談記録」「用語辞書」だけ。** 取引先・連絡先・商談などの標準モジュールは
@@ -87,7 +82,7 @@ Gemini で補正・要約して Zoho CRM に蓄積する。中小製造業の営
    作るのは商談記録・用語辞書・関数・ワークフロー・変数・ウィジェットと上の例外だけで、既存のモジュール（Nippou・NippouLink・Inquiry・
    Repair・TEST など）・項目・レイアウト・ワークフロー・データは変えない。デモ用のデータ（取引先など）も作らない。
    新しいクライアントで書き込める範囲を広げるときは、そのクライアントごとにユーザーに確認してここに書く。
-   例外（2026-11-23 ユーザー了承。マルサン木型）：商談（標準モジュール）に項目「WorkDriveフォルダ」（URL）を足し、CRM の Deluge 関数が
+   例外（2026-11-23 ユーザー了承。マルサン木型だけ。`monodemo` には当てはめない）：商談（標準モジュール）に項目「WorkDriveフォルダ」（URL）を足し、CRM の Deluge 関数が
    その項目にだけ書く（商談を作ると WorkDrive に企業・商談のフォルダを作る。削除はしない。docs/workdrive-folders.md）
    `monodemo` は 2026-10-18 にニーズ分析（docs/needs-analysis.md）の新しいモジュール「ニーズ」「ニーズ分析」への書き込みを了承済み
    （「自社技術」は人が入力し、バックエンドは読むだけ。既存の「問合せ内容」も読むだけ）。1回の分析で「ニーズ」を複数件作るのはルール3の例外
@@ -120,7 +115,7 @@ ZohoCRM.modules.attachments.ALL
 
 `ZohoCRM.modules.attachments.ALL` は全文の添付ファイル（クライアントの `features.transcript_attachment`）に使う（2026-10-19 追加）。
 これより前に発行した接続には無い。添付を使うクライアントだけ、`setup_zoho_connection.sh` で発行し直す
-（マルサン木型は 2026-11-10 にユーザーの指示で添付を使うことにした。手順は docs/zoho-connection.md の「マルサン木型で使う」）。
+（手順は docs/zoho-connection.md）。
 
 `ZohoCRM.org.READ` は接続先の組織の確認に使う（読み取りのみ）。発行・保存は `scripts/setup_zoho_connection.sh`（手順は docs/zoho-connection.md）。
 

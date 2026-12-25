@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # 文字起こし・要約が終わったときのメール通知をつなぐ（Cloud Shell で実行する想定。手順は docs/mail-notification.md）。
 #
-#   cd ~/voice-app && git pull && bash scripts/marusan_snapshot.sh save
-#   APP_CLIENT=monodemo bash scripts/setup_mail.sh
-#   bash scripts/marusan_snapshot.sh check
+#   cd ~/voice-app && git pull && APP_CLIENT=monodemo bash scripts/setup_mail.sh
 #
 # 行うこと（何度実行しても壊れない。CRM には書き込まない。DRY_RUN は変えない）:
 #   1. 送信元の Gmail アドレス・宛先・Gmail のアプリパスワードを聞く（パスワードは画面に出さない）

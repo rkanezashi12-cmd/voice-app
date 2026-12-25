@@ -168,7 +168,7 @@ def test_unreadable_state_returns_to_the_client_that_started_login(
     assert SESSION_COOKIE not in set_cookies(res)
 
 
-def test_bad_client_hint_falls_back_to_default(https_client: TestClient) -> None:
+def test_bad_client_hint_falls_back_to_the_default_client(https_client: TestClient) -> None:
     headers = {"cookie": f"{CLIENT_HINT_COOKIE}=Bad_ID"}
     res = https_client.get("/auth/callback", params={"code": "auth-code", "state": "broken"}, headers=headers)
-    assert res.headers["location"] == "/app/?c=default&login_error=expired"
+    assert res.headers["location"] == "/app/?c=monodemo&login_error=expired"
