@@ -1,5 +1,7 @@
 # バックエンドの Zoho CRM 接続
 
+> **2026-12-25：このリポジトリはものづくりSFAデモ2（`monodemo`）専用。** 下のマルサン木型（`default`）の記述は移行前の記録で、ここでは操作しない。
+
 > 2つ目以降のクライアント（ものづくりSFAデモ2 など）は [monodemo.md](monodemo.md) の手順で、`APP_CLIENT=<クライアント ID>` を付けて行う。
 > シークレットはクライアントごとに別の名前になり、マルサン木型（`default`）の設定は変わらない。
 
@@ -50,13 +52,12 @@
 
 使い始める手順（例：monodemo。マルサン木型は下の「マルサン木型（default）で使う」）
 
-1. コードを入れる：`cd ~/voice-app && git checkout claude/meeting-transcription-app-setup-nkaz1m && git pull && bash scripts/marusan_snapshot.sh save && bash scripts/deploy.sh`
+1. コードを入れる：`cd ~/voice-app && git checkout claude/meeting-transcription-app-setup-nkaz1m && git pull && bash scripts/deploy.sh`
    （**デプロイより先に手順3を実行しない。** 古いコードは `transcript_attachment` を知らず、新しい版が起動に失敗する）
 2. 接続を発行し直す：`APP_CLIENT=monodemo ORG_ID=6719392000000020005 bash scripts/setup_zoho_connection.sh`
    （Self Client は今のまま。認可コードは、スクリプトが表示する10個のスコープで発行する。組織は「ものづくりSFAデモ2」を選ぶ。
    途中の権限の確認に「商談記録の添付ファイルの一覧」が出て OK なら、添付の権限も通っている）
 3. 添付を使う：`APP_CLIENT=monodemo bash scripts/client_mode.sh --attach-on`（yes）
-4. `bash scripts/marusan_snapshot.sh check` で、マルサン木型が変わっていないことを確かめる
 5. 短い録音を1件処理し、商談記録の「添付ファイル」に `文字起こし全文_….txt` ができていることを確かめる
 
 ### マルサン木型（default）で使う（2026-11-10 ユーザーの指示）

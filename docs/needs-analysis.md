@@ -107,7 +107,7 @@
 
 ## 入れる手順（monodemo。ユーザーが行う）
 
-前後に `bash scripts/marusan_snapshot.sh save` / `check` を実行し、マルサン木型が変わっていないことを確かめる（CLAUDE.md §0）。
+
 
 ### 1. コードを入れる（Cloud Shell、5分）
 
@@ -115,7 +115,7 @@ PR をマージしたあと、Cloud Shell で `scripts/deploy.sh` を実行し�
 `features.needs_analysis` が false のクライアント（マルサン木型）では、ボタンの API が 404 を返すだけで、何も動かない。
 
 ```bash
-cd ~/voice-app && git checkout claude/meeting-transcription-app-setup-nkaz1m && git pull && bash scripts/marusan_snapshot.sh save
+cd ~/voice-app && git checkout claude/meeting-transcription-app-setup-nkaz1m && git pull
 ```
 
 ```bash
@@ -143,7 +143,6 @@ python3 scripts/crm_setup.py show-fields needs   # 結果を送る（実物の�
 
 ```bash
 APP_CLIENT=monodemo bash scripts/client_mode.sh --needs-on   # yes
-bash scripts/marusan_snapshot.sh check                       # 変わっていないことを確かめる
 ```
 
 ### 4. 関数とボタン（CRM の画面、10分）

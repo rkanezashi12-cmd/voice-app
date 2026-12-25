@@ -2,8 +2,7 @@
 # CRM のワークフローなどがバックエンドを呼ぶときの API キーを新しくし、
 # CRM の変数に貼るために1度だけ表示する（Cloud Shell で実行する想定）。
 #
-#   cd ~/voice-app && bash scripts/rotate_api_key.sh                       # マルサン木型（default。backend-api-key）
-#   cd ~/voice-app && APP_CLIENT=monodemo bash scripts/rotate_api_key.sh   # ほかのクライアント（monodemo-backend-api-key）
+#   cd ~/voice-app && APP_CLIENT=monodemo bash scripts/rotate_api_key.sh
 #
 # クライアントごとに別のシークレットなので、ほかのクライアントのキーは変わらない。
 # 行うこと:
@@ -17,12 +16,12 @@ cd "$(dirname "$0")/.."
 # 接続先の GCP（PROJECT・REGION・SERVICE・RUN_SA・TASKS_SA）は deploy/ops.env から読む
 # shellcheck source=scripts/lib/env.sh
 source scripts/lib/env.sh
-APP_CLIENT="${APP_CLIENT:-default}"
+APP_CLIENT="${APP_CLIENT:-${DEFAULT_CLIENT:-}}"
 [[ "$APP_CLIENT" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]] || {
   echo "エラー: APP_CLIENT は英小文字・数字・ハイフン（32文字まで）にしてください" >&2
   exit 1
 }
-# default（マルサン木型）は今までの名前のまま、ほかのクライアントは名前を頭に付けて分ける
+# defaultは今までの名前のまま、ほかのクライアントは名前を頭に付けて分ける
 if [ "$APP_CLIENT" = default ]; then SECRET="backend-api-key"; else SECRET="${APP_CLIENT}-backend-api-key"; fi
 
 gcloud config set project "$PROJECT" >/dev/null

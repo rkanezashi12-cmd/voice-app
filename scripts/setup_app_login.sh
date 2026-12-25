@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # 録音アプリ（/app/）のログイン（Zoho アカウント）と、GPS の候補（Google Geocoding API）をつなぐ（Cloud Shell で実行する想定）。
 #
-#   cd ~/voice-app && git pull && bash scripts/setup_app_login.sh                      # マルサン木型（default）
-#   cd ~/voice-app && git pull && APP_CLIENT=monodemo bash scripts/setup_app_login.sh  # 2つ目以降のクライアント
+#   cd ~/voice-app && git pull && APP_CLIENT=monodemo bash scripts/setup_app_login.sh
 #
 # 行うこと（何度実行しても壊れない。CRM には書き込まない。DRY_RUN は変えない）:
 #   1. Zoho の API コンソールに「Server-based Applications」のクライアントを作ってもらい、Client ID と Client Secret を聞く
@@ -23,12 +22,12 @@ trap '' TSTP
 # 接続先の GCP（PROJECT・REGION・SERVICE・RUN_SA・TASKS_SA）は deploy/ops.env から読む
 # shellcheck source=scripts/lib/env.sh
 source scripts/lib/env.sh
-APP_CLIENT="${APP_CLIENT:-default}" # クライアント設定のキー
+APP_CLIENT="${APP_CLIENT:-${DEFAULT_CLIENT:-}}" # クライアント設定のキー
 [[ "$APP_CLIENT" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]] || {
   echo "エラー: APP_CLIENT は英小文字・数字・ハイフン（32文字まで）にしてください" >&2
   exit 1
 }
-# シークレットの名前。default（マルサン木型）は今までの名前のまま、ほかのクライアントは名前を頭に付けて分ける
+# シークレットの名前。defaultは今までの名前のまま、ほかのクライアントは名前を頭に付けて分ける
 secret_name() { if [ "$APP_CLIENT" = default ]; then echo "$1"; else echo "${APP_CLIENT}-$1"; fi; }
 SECRET_LOGIN_ID="$(secret_name app-login-client-id)"
 SECRET_LOGIN_SECRET="$(secret_name app-login-client-secret)"

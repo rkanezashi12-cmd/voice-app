@@ -1,5 +1,9 @@
 # 2つ目のクライアント：ものづくりSFAデモ2（monodemo）
 
+> **2026-12-25：このサービスは `monodemo` 専用。** マルサン木型（旧 `default`）は別の GCP・リポジトリに移した。下の手順は 2026-10 に
+> 足したときの記録で、「マルサン木型と共通」「`marusan_snapshot.sh`」とあるところは今は当てはまらない（このスクリプトは削除した）。
+> 録音アプリは `/app/`（`?c=monodemo` は付けても付けなくても同じ）で開く。
+
 デモ用の Zoho CRM「ものづくりSFAデモ2」を、クライアント `monodemo` としてバックエンドにつなぐ手順。
 マルサン木型（クライアント `default`）と同じ Cloud Run・Recall.ai を使い、**マルサン木型の設定・シークレット・動作は変えない**。
 
@@ -20,27 +24,6 @@
 - シークレットは `monodemo-` を頭に付けた別の名前（`monodemo-zoho-client-id` など）。マルサン木型の `zoho-client-id` などには触らない
 - Recall.ai はマルサン木型と同じアカウント。**Recall.ai のダッシュボードに Webhook の送り先を足さない**
   （通知はボットの `metadata.client_id` で `monodemo` に振り分ける）
-
-## マルサン木型に影響しないための仕組み（必須）
-
-| 心配なこと | 仕組み |
-|---|---|
-| マルサン木型のシークレットを上書きする | `APP_CLIENT=monodemo` のスクリプトは `monodemo-…` のシークレットにだけ保存する。`default` には `APP_CLIENT` を付けない限り触らない |
-| 違う組織に接続してしまう | 接続スクリプトは `ORG_ID=6719392000000020005` でなければ何も保存せずに止まる |
-| マルサン木型の DRY_RUN・【TEST】が変わる | `monodemo` は自分の `dry_run`・`crm_test_records` を持つ。`client_mode.sh` は `default` を断る |
-| ボットの通知がマルサン木型側で処理される | 通知はボットの `metadata.client_id` で振り分ける。マルサン木型のボットは `default` のまま |
-| 設定を壊して Cloud Run が止まる | 設定はスクリプトが作るので手で書かない。もし新しい版が起動できなくても、Cloud Run は前の版（マルサン木型が動いている版）のまま動き続ける |
-| 録音アプリで違う会社の CRM に記録を作る | 会社は URL の `?c=` だけで決める（無ければマルサン木型）。ログインの会社と違えばログインし直しになり、サーバーも商談記録を作らない（2026-12-24。それまでは `?c=` の無い URL でログイン中の会社を使っていて、デモ2 のログインのままの端末で デモ2 に記録ができた） |
-| 気づかないうちに変わる | `scripts/marusan_snapshot.sh` で、作業の前にマルサン木型の設定・シークレットの版・DRY_RUN を控え、各手順のあとで比べる（読み取りだけ） |
-
-**各手順のあとで必ず次を実行し、`OK` が出ることを確かめる。** 違いが出たらそこで止めて、表示を送る。
-
-マルサン木型の改修は、これまでどおり行ってよい（`APP_CLIENT` を付けずにスクリプトを実行する）。わざとマルサン木型の設定・シークレットを
-変えたあとは、`bash scripts/marusan_snapshot.sh save` で控えを取り直す。
-
-```bash
-cd ~/voice-app && bash scripts/marusan_snapshot.sh check
-```
 
 ## 進め方
 
@@ -80,7 +63,6 @@ Cloud Shell では **Ctrl+C を押さない**（コピーではなく中止に�
 2. **作業の前のマルサン木型の状態を控える**（読み取りだけ。`~/marusan-snapshot.json` ができる）
 
    ```bash
-   bash scripts/marusan_snapshot.sh save
    ```
 
 3. デプロイする（環境変数は変えない）
@@ -90,7 +72,6 @@ Cloud Shell では **Ctrl+C を押さない**（コピーではなく中止に�
    ```
 
    最後に `{"status":"ok",...}` と `デプロイしました` が出れば終わり
-4. `bash scripts/marusan_snapshot.sh check` → `OK` を確かめる
 
 ## 2. クライアント `monodemo` を足す（Cloud Shell、3分）
 

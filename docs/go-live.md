@@ -1,5 +1,7 @@
 # 本番運用に切り替える（商談記録の名前の【TEST】を外す）
 
+> **2026-12-25：このリポジトリはものづくりSFAデモ2（`monodemo`）専用。** 下のマルサン木型（`default`）の記述は移行前の記録で、ここでは操作しない。
+
 > `go_live.sh` が変えるのはサービス全体の `CRM_TEST_RECORDS`（マルサン木型）。2つ目以降のクライアントは
 > `APP_CLIENT=<クライアント ID> bash scripts/client_mode.sh --live` で、そのクライアントだけを切り替える（[monodemo.md](monodemo.md)）。
 

@@ -36,9 +36,8 @@ GCP（Cloud Run）にはメールを送る機能が無いので、**Gmail の SM
 2. Cloud Shell で、1行ずつ実行する
 
    ```bash
-   cd ~/voice-app && git pull && bash scripts/marusan_snapshot.sh save
+   cd ~/voice-app && git pull
    APP_CLIENT=monodemo bash scripts/setup_mail.sh
-   bash scripts/marusan_snapshot.sh check
    ```
 
    聞かれる順：送信元の Gmail アドレス → 宛先（複数はカンマ区切り）→ アプリパスワード（表示されない。空白は入っていてもよい）

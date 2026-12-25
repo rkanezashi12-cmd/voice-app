@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # バックエンド（Cloud Run）から Zoho CRM に接続する設定を行う（Cloud Shell で実行する想定）。
 #
-#   cd ~/voice-app && bash scripts/setup_zoho_connection.sh                                   # マルサン木型（default）
-#   cd ~/voice-app && APP_CLIENT=monodemo ORG_ID=<組織 ID> bash scripts/setup_zoho_connection.sh  # 2つ目以降のクライアント
+#   cd ~/voice-app && APP_CLIENT=monodemo ORG_ID=<組織 ID> bash scripts/setup_zoho_connection.sh
 #
 # 行うこと（何度実行しても壊れない。CRM には何も書き込まない）:
 #   1. Self Client の Client ID / Secret と認可コードを聞き、リフレッシュトークンに交換する（画面に出さない）
@@ -19,7 +18,7 @@ cd "$(dirname "$0")/.."
 # 接続先の GCP（PROJECT・REGION・SERVICE・RUN_SA・TASKS_SA）は deploy/ops.env から読む
 # shellcheck source=scripts/lib/env.sh
 source scripts/lib/env.sh
-APP_CLIENT="${APP_CLIENT:-default}" # クライアント設定のキー
+APP_CLIENT="${APP_CLIENT:-${DEFAULT_CLIENT:-}}" # クライアント設定のキー
 DC="${DC:-us}"                      # Zoho の DC（マルサン木型・ものづくりSFAデモ2 は us）
 ORG_ID="${ORG_ID:-}"                # 接続先の組織 ID（default 以外は必須。違う組織なら止まる）
 # CLAUDE.md の10個（接続先の組織の確認に使う ZohoCRM.org.READ、全文の添付ファイルに使う ZohoCRM.modules.attachments.ALL を含む）
@@ -71,7 +70,7 @@ save_secret() {
 }
 
 [[ "$APP_CLIENT" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]] || fail "APP_CLIENT は英小文字・数字・ハイフン（32文字まで）にしてください"
-# シークレットの名前。default（マルサン木型）は今までの名前のまま、ほかのクライアントは名前を頭に付けて分ける
+# シークレットの名前。defaultは今までの名前のまま、ほかのクライアントは名前を頭に付けて分ける
 secret_name() { if [ "$APP_CLIENT" = default ]; then echo "$1"; else echo "${APP_CLIENT}-$1"; fi; }
 SECRET_CLIENT_ID="$(secret_name zoho-client-id)"
 SECRET_CLIENT_SECRET="$(secret_name zoho-client-secret)"

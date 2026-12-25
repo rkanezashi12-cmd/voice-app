@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Recall.ai（入口A：ボット参加）をバックエンド（Cloud Run）につなぐ設定を行う（Cloud Shell で実行する想定）。
 #
-#   cd ~/voice-app && git pull && bash scripts/setup_recall.sh                      # マルサン木型（default）
-#   cd ~/voice-app && git pull && APP_CLIENT=monodemo bash scripts/setup_recall.sh  # 2つ目以降のクライアント
+#   cd ~/voice-app && git pull && APP_CLIENT=monodemo bash scripts/setup_recall.sh
 #
 # 行うこと（何度実行しても壊れない。ボットは作らない。CRM には書き込まない。DRY_RUN は変えない）:
 #   1. Recall.ai の API キー（東京リージョン）を聞き、読み取りの問い合わせで使えるか確かめる（キーは画面に出さない）
@@ -26,7 +25,7 @@ trap '' TSTP
 # 接続先の GCP（PROJECT・REGION・SERVICE・RUN_SA・TASKS_SA）は deploy/ops.env から読む
 # shellcheck source=scripts/lib/env.sh
 source scripts/lib/env.sh
-APP_CLIENT="${APP_CLIENT:-default}" # クライアント設定のキー
+APP_CLIENT="${APP_CLIENT:-${DEFAULT_CLIENT:-}}" # クライアント設定のキー
 RECALL_BASE_URL="https://ap-northeast-1.recall.ai" # 東京リージョン（CLAUDE.md で固定）
 DEFAULT_BOT_NAME="議事録ボット（録音中）"
 SHARED=""            # default と同じ Recall.ai のアカウントを使うなら 1
@@ -96,7 +95,7 @@ sys.exit(0 if len(key) >= 16 else 1)
 }
 
 [[ "$APP_CLIENT" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]] || fail "APP_CLIENT は英小文字・数字・ハイフン（32文字まで）にしてください"
-# シークレットの名前。default（マルサン木型）は今までの名前のまま、ほかのクライアントは名前を頭に付けて分ける
+# シークレットの名前。defaultは今までの名前のまま、ほかのクライアントは名前を頭に付けて分ける
 secret_name() { if [ "$APP_CLIENT" = default ]; then echo "$1"; else echo "${APP_CLIENT}-$1"; fi; }
 SECRET_KEY="$(secret_name recall-api-key)"
 SECRET_WEBHOOK="$(secret_name recall-webhook-secret)"
@@ -144,7 +143,7 @@ if [ "$APP_CLIENT" != default ]; then
   [ "$CLIENT_EXISTS" = yes ] ||
     fail "クライアント ${APP_CLIENT} がまだありません。先に APP_CLIENT=${APP_CLIENT} bash scripts/setup_client.sh を実行してください"
   if [ -n "$DEFAULT_KEY_REF" ] && [ -n "$DEFAULT_WEBHOOK_REF" ]; then
-    echo "default（マルサン木型）と同じ Recall.ai のアカウント（東京リージョン）を使いますか？"
+    echo "defaultと同じ Recall.ai のアカウント（東京リージョン）を使いますか？"
     echo "  yes: default の API キーと Webhook の送り先をそのまま使う（保存し直さない。Recall.ai に送り先を足さない）"
     echo "  no : 別のアカウントのキーを貼る（シークレットは ${SECRET_KEY} / ${SECRET_WEBHOOK} に分けて保存）"
     while true; do

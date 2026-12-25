@@ -1,22 +1,22 @@
 # 運用の作業（デプロイ・再処理・クライアントの切り替え・費用の確認）を、Cloud Shell の代わりに GitHub Actions で行う。手動で起動する。
 # GCP への認証は Workload Identity 連携（鍵ファイルなし）。準備は scripts/setup_github_actions.sh（Cloud Shell で1回）。
 # このリポジトリは公開なので、ログに出すのは件数・状態だけ（商談の中身・会社名・シークレットの値は出さない）。
-# マルサン木型（default）の設定は、作業の前後で marusan_snapshot.sh で比べる（default を意図して変える作業を除く）。
+# ものづくりSFAデモ2（monodemo）専用。マルサン木型は 2026-12-25 に別の GCP・リポジトリへ移したので、ここでは扱わない。
 name: ops
 
 on:
   workflow_dispatch:
     inputs:
       command:
-        description: "作業（deploy：デプロイ／reprocess：対面録音の再処理／client-mode：クライアントの設定／video：動画の解析／mail-test：メール通知のテストを1通送る／usage：費用の確認／logs：処理の記録）"
+        description: "作業（deploy：デプロイ／reprocess：対面録音の再処理／client-mode：クライアントの設定／video：動画の解析／mail-test：メール通知のテストを1通送る／usage：費用の確認／logs：処理の記録／remove-default：移行済みの default を外す）"
         type: choice
         default: usage
-        options: [deploy, reprocess, client-mode, video, mail-test, usage, logs, trace]
+        options: [deploy, reprocess, client-mode, video, mail-test, usage, logs, trace, remove-default]
       client:
         description: "クライアント（reprocess・client-mode・video・mail-test）"
         type: choice
         default: monodemo
-        options: [monodemo, default]
+        options: [monodemo]
       record_id:
         description: "商談記録の ID（reprocess）"
         type: string
@@ -34,7 +34,7 @@ on:
         type: string
         default: ""
       option:
-        description: "クライアントの設定（client-mode）"
+        description: "クライアントの設定（client-mode）。remove-default は --apply で外す（show は見るだけ）"
         type: choice
         default: show
         options:
@@ -54,6 +54,7 @@ on:
             --video-off,
             --mail-on,
             --mail-off,
+            --apply,
           ]
       count:
         description: "解析する動画の本数（video。0 は置いてある動画を全部）"
@@ -97,10 +98,6 @@ jobs:
             video) [[ "$INPUT_COUNT" =~ ^[0-9]{1,3}$ ]] || { echo "::error::count は数字で入れてください"; exit 1; } ;;
           esac
           grep -v '^#' deploy/ops.env | grep '=' >> "$GITHUB_ENV"
-          # マルサン木型の設定を意図して変える作業か（そのときは前後の比較をしない）
-          if [ "$INPUT_COMMAND" = client-mode ] && [ "$INPUT_CLIENT" = default ] && [ "$INPUT_OPTION" != show ]; then
-            echo "CHANGES_DEFAULT=1" >> "$GITHUB_ENV"
-          fi
 
       - uses: google-github-actions/auth@v2
         with:
@@ -108,10 +105,6 @@ jobs:
           service_account: ${{ env.DEPLOYER_SA }}
 
       - uses: google-github-actions/setup-gcloud@v2
-
-      - name: マルサン木型の今の状態を控える
-        if: inputs.command != 'usage' && inputs.command != 'logs' && inputs.command != 'trace' && env.CHANGES_DEFAULT != '1'
-        run: bash scripts/marusan_snapshot.sh save
 
       - name: イメージを作って載せる
         if: inputs.command == 'deploy'
@@ -168,6 +161,11 @@ jobs:
         if: inputs.command == 'logs'
         run: bash scripts/process_logs.sh "$((INPUT_HOURS * 60))"
 
-      - name: マルサン木型が変わっていないか比べる
-        if: inputs.command != 'usage' && inputs.command != 'logs' && inputs.command != 'trace' && env.CHANGES_DEFAULT != '1'
-        run: bash scripts/marusan_snapshot.sh check
+      - name: 移行済みの default を外す
+        if: inputs.command == 'remove-default'
+        run: |
+          if [ "$INPUT_OPTION" = --apply ]; then
+            REMOVE_CLIENT=default bash scripts/remove_client.sh --apply
+          else
+            REMOVE_CLIENT=default bash scripts/remove_client.sh
+          fi

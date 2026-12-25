@@ -3,8 +3,7 @@
 # （Cloud Shell で実行する想定）。default（マルサン木型）はサービス全体の DRY_RUN・CRM_TEST_RECORDS のままで、このスクリプトでは変えない。
 # default で使えるのは、今の状態の表示と、ボットの補正（--no-bot-correct / --bot-correct。2026-10-25）・
 # 全文の添付（--attach-on / --attach-off。2026-11-10。先に setup_zoho_connection.sh で添付の権限つきの接続にする）の切り替えだけ:
-#   bash scripts/marusan_snapshot.sh save && APP_CLIENT=default bash scripts/client_mode.sh --no-bot-correct
-#   bash scripts/marusan_snapshot.sh save   # わざと変えたので控えを取り直す（取り直さないと次の check で違いが出る）
+# （このリポジトリの環境では、default は 2026-12-25 に別の環境へ移したので操作できない。deploy/ops.env の RETIRED_CLIENTS）
 #
 #   cd ~/voice-app && git pull && APP_CLIENT=monodemo bash scripts/client_mode.sh            # 今の状態を表示するだけ
 #   APP_CLIENT=monodemo bash scripts/client_mode.sh --write      # CRM に書き込む（dry_run=false）。ユーザーの指示があるときだけ

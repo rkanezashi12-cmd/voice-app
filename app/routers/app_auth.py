@@ -19,6 +19,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 
+from app.clients import DEFAULT_CLIENT_ID
 from app.deps import RuntimeDep
 from app.errors import AppError, ConfigError
 from app.logs import log_event
@@ -57,13 +58,15 @@ def _fail(client_id: str, reason: str) -> RedirectResponse:
 
 
 def _hinted_client(request: Request) -> str:
-    """ログインを始めたときのクライアント（Cookie）。無い・形が違うときは default。"""
+    """ログインを始めたときのクライアント（Cookie）。無い・形が違うときは DEFAULT_CLIENT_ID。"""
     hint = request.cookies.get(CLIENT_HINT_COOKIE, "")
-    return hint if CLIENT_ID_RE.match(hint) else "default"
+    return hint if CLIENT_ID_RE.match(hint) else DEFAULT_CLIENT_ID
 
 
 @router.get("/login")
-async def login(rt: RuntimeDep, c: Annotated[str, Query(max_length=32)] = "default") -> RedirectResponse:
+async def login(
+    rt: RuntimeDep, c: Annotated[str, Query(max_length=32)] = DEFAULT_CLIENT_ID
+) -> RedirectResponse:
     if not CLIENT_ID_RE.match(c):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "クライアントが見つかりません")
     try:
@@ -77,7 +80,7 @@ async def login(rt: RuntimeDep, c: Annotated[str, Query(max_length=32)] = "defau
     state = issue_state(secret, client_id=c, nonce=nonce, expires_at=int(time.time()) + STATE_TTL_SECONDS)
     resp = RedirectResponse(zoho_login.authorize_url(state), status_code=status.HTTP_302_FOUND)
     _cookie(resp, STATE_COOKIE, nonce, max_age=STATE_TTL_SECONDS, path="/auth")
-    # state を読めなかったとき（期限切れなど）に、別のクライアント（default）の画面に戻さないため。90日残す
+    # state を読めなかったとき（期限切れなど）に、別のクライアントの画面に戻さないため。90日残す
     _cookie(resp, CLIENT_HINT_COOKIE, c, max_age=90 * 24 * 3600, path="/auth")
     return resp
 
@@ -91,7 +94,7 @@ async def callback(
     error: Annotated[str | None, Query(max_length=200)] = None,
     accounts_server: Annotated[str | None, Query(alias="accounts-server", max_length=200)] = None,
 ) -> RedirectResponse:
-    # state を読めないときは、ログインを始めたときのクライアントの画面に戻す（複数のクライアントで、default の
+    # state を読めないときは、ログインを始めたときのクライアントの画面に戻す（別のクライアントの
     # ログインに入れ替わってしまわないように）
     client_id = _hinted_client(request)
     try:

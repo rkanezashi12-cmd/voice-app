@@ -37,7 +37,7 @@ function b64url(obj) {
 }
 
 function makeToken(recordId) {
-  return `${b64url({ v: 1, c: "default", r: recordId, e: Math.floor(Date.now() / 1000) + 3600, t: 1 })}.sig`;
+  return `${b64url({ v: 1, c: "monodemo", r: recordId, e: Math.floor(Date.now() / 1000) + 3600, t: 1 })}.sig`;
 }
 
 const ACCOUNTS = [
@@ -136,7 +136,7 @@ class MockServer {
       if (!this.loggedIn) return this.json(res, 401, { detail: "ログインしてください" });
       if (p === "/api/app/me") {
         return this.json(res, 200, {
-          client_id: this.meClient || "default",
+          client_id: this.meClient || "monodemo",
           client_name: "テスト",
           user: { id: "9001", name: "金指 営業", email: "sales@example.com" },
           gps_available: true,
@@ -158,11 +158,11 @@ class MockServer {
       if (p === "/api/app/visits" && req.method === "POST") {
         const { defer, client, ...body } = await this.body(req);
         assert.equal(defer, false, "録音アプリは記録を作ってから録音ページを開く（defer は iPhone で無音になる）");
-        assert.equal(client, "default", "画面の会社（?c=。無ければ default）を送る");
+        assert.equal(client, "monodemo", "画面の会社（?c=。無ければ monodemo）を送る");
         const n = `n${this.drafts.size + 1}`;
         this.drafts.set(n, body);
         this.lastDraft = body;
-        const draft = `${b64url({ v: 1, c: "default", n, an: body.account_name || "", nc: Boolean(body.new_customer), q: Boolean(body.quick) })}.sig`;
+        const draft = `${b64url({ v: 1, c: "monodemo", n, an: body.account_name || "", nc: Boolean(body.new_customer), q: Boolean(body.quick) })}.sig`;
         return this.json(res, 200, { draft: true, recording_url: `/recorder/#v=${draft}&app=1`, test: false });
       }
       if (p === "/api/app/visits/commit" && req.method === "POST") {
@@ -253,28 +253,28 @@ async function run(name, fn) {
 
 await run("ログインしていないときはログイン画面（失敗の理由も出す）", async (page) => {
   server.loggedIn = false;
-  await page.goto(`${server.origin}/app/?c=default&login_error=not_crm_user`);
+  await page.goto(`${server.origin}/app/?c=monodemo&login_error=not_crm_user`);
   await page.locator("#view-login").waitFor();
-  assert.equal(await page.locator("#btn-login").getAttribute("href"), "/auth/login?c=default");
+  assert.equal(await page.locator("#btn-login").getAttribute("href"), "/auth/login?c=monodemo");
   assert.match(await page.locator("#login-error").textContent(), /この CRM のユーザーではありません/);
   await shot(page, "01-login");
   server.loggedIn = true;
 });
 
 await run("URL の会社と違う会社のログインのままなら、ログインし直してもらう", async (page) => {
-  await page.goto(`${server.origin}/app/?c=monodemo`);
+  await page.goto(`${server.origin}/app/?c=other`);
   await page.locator("#view-login").waitFor();
-  assert.equal(await page.locator("#btn-login").getAttribute("href"), "/auth/login?c=monodemo");
+  assert.equal(await page.locator("#btn-login").getAttribute("href"), "/auth/login?c=other");
   assert.match(await page.locator("#login-error").textContent(), /別の会社の CRM にログインしています/);
   assert.equal(await page.locator("#tab-input").isVisible(), false, "入力画面は出さない");
 });
 
-await run("?c= の無い URL はマルサン木型（default）。別の会社のログインのままなら使わせない（2026-12-24）", async (page) => {
-  server.meClient = "monodemo";
+await run("?c= の無い URL はものづくりSFAデモ2（monodemo）。別の会社のログインのままなら使わせない（2026-12-25）", async (page) => {
+  server.meClient = "other";
   try {
     await page.goto(`${server.origin}/app/`);
     await page.locator("#view-login").waitFor();
-    assert.equal(await page.locator("#btn-login").getAttribute("href"), "/auth/login?c=default");
+    assert.equal(await page.locator("#btn-login").getAttribute("href"), "/auth/login?c=monodemo");
     assert.match(await page.locator("#login-error").textContent(), /別の会社の CRM にログインしています/);
     assert.equal(await page.locator("#tab-start").isVisible(), false, "最初の画面は出さない");
   } finally {
@@ -295,7 +295,7 @@ await run("最初の画面で、顧客との商談・何も入力せずに録音
   await page.reload();
   await page.locator("#btn-mode-video").waitFor();
   await page.click("#btn-mode-video");
-  await page.waitForURL(/\/app\/videos\.html\?c=default$/);
+  await page.waitForURL(/\/app\/videos\.html\?c=monodemo$/);
   server.videoAnalysis = false;
   // 何も入力せずに録音：訪問先なしで記録を作り、すぐに録音画面へ
   await page.goto(`${server.origin}/app/`);
@@ -360,9 +360,9 @@ await run("GPS の候補 → 担当者を複数選択・追加 → 録音画面�
     contact_ids: ["4001", "4002"],
   });
   // 録音画面から録音アプリに戻るリンクには会社（?c=）を付ける（2026-10-15、付いていなくて別の会社のログインになった）
-  assert.equal(await page.locator("#app-tab-report").getAttribute("href"), `/app/?c=default#report=${visit.id}`);
-  assert.equal(await page.locator("#app-tab-input").getAttribute("href"), "/app/?c=default#input");
-  assert.equal(await page.locator("#btn-report").getAttribute("href"), `/app/?c=default#report=${visit.id}`);
+  assert.equal(await page.locator("#app-tab-report").getAttribute("href"), `/app/?c=monodemo#report=${visit.id}`);
+  assert.equal(await page.locator("#app-tab-input").getAttribute("href"), "/app/?c=monodemo#input");
+  assert.equal(await page.locator("#btn-report").getAttribute("href"), `/app/?c=monodemo#report=${visit.id}`);
   await page.locator("#view-main").waitFor();
   await shot(page, "05-recorder");
   assert.ok(server.headers.every((h) => h === "meeting-notes-app"), "書き込みには専用のヘッダーを付ける");
